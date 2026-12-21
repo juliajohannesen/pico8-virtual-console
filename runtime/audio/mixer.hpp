@@ -16,7 +16,7 @@ struct Voice {
 
 class Mixer {
     std::array<float, 64> steps{};
-    uint32_t seed = 1;
+    uint32_t seed = 0x9e3779b9u;
     int pattern = -1, patternLeft = 0, reserved = 0, fadeLeft = 0;
     unsigned patterns = 0, patternSamples = 0;
     float gain = 1, fadeStep = 0;
@@ -72,6 +72,35 @@ class Mixer {
 
     static float triangle(float p) { return 1-4*std::abs(p-0.5f); }
 
+    float noise(Voice& v, float step) {
+        // One-pole colored noise plus an independent broadband component.
+        // Fit to RMS and short-lag autocorrelation of PICO-8 0.2.7 noise.
+        // Index by phase increment so slides and drops shift the spectrum too.
+        struct Filter { float feedback, drive, white; };
+        // One table interval is C1 (388 phase units per sample).
+        static constexpr Filter filters[] = {
+            {.999f,.075f,.032f}, {.970f,.169f,.065f}, {.935f,.264f,.105f},
+            {.892f,.362f,.144f}, {.848f,.462f,.191f}, {.800f,.570f,.230f},
+            {.750f,.680f,.250f}, {.705f,.790f,.260f}, {.659f,.883f,.259f},
+            {.620f,.930f,.400f}, {.550f,1.00f,.510f}, {.400f,1.20f,.320f},
+            {.300f,1.32f,.160f}, {.230f,1.38f,0}, {.170f,1.43f,0},
+            {.130f,1.46f,0}, {.103f,1.477f,0}, {.080f,1.49f,0},
+            {.060f,1.50f,0}, {.045f,1.51f,0}
+        };
+        float pos = std::clamp(step*(65536.0f/388),0.5f,19.0f);
+        int i = std::min(int(pos),18);
+        float t = pos-i;
+        auto a = filters[i], b = filters[i+1];
+        seed ^= seed<<13;
+        seed ^= seed>>17;
+        seed ^= seed<<5;
+        float low = float(seed>>16)/32768-1;
+        float high = float(seed&65535)/32768-1;
+        v.noise = v.noise*(a.feedback+t*(b.feedback-a.feedback))
+                + low*(a.drive+t*(b.drive-a.drive));
+        return std::clamp(v.noise+high*(a.white+t*(b.white-a.white)), -1.54f,1.54f);
+    }
+
     float wave(Voice& v, int instrument, float step) {
         float p = v.phase;
         v.phase += step;
@@ -86,10 +115,7 @@ class Mixer {
                 // Organ has two unequal triangular peaks per cycle.
                 return p<0.5f ? triangle(2*p)*(2.0f/3)
                               : triangle(2*p-1)*(4.0f/9)-2.0f/9;
-            case 6:
-                seed = seed*1664525u + 1013904223u;
-                v.noise += (float(seed>>16)/32768-1-v.noise)*std::min(step*16,1.0f);
-                return v.noise;
+            case 6: return noise(v,step);
             default:
                 float second = v.detuned;
                 v.detuned += std::floor(step*(65536-512))/65536;

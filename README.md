@@ -89,9 +89,12 @@ and 9, and plays a four-channel chord. Silence and sync are checked directly.
 For the other cases, the report records the waveform pitch, volume or
 effect speed in `case`, the sample range, magnitude spectrogram cosine
 similarity (1 is a match) and RMS level difference in dB after a single
-gain calibration. Positive dB means our mixer is louder. The comparison
+gain calibration. For noise, longer notes allow the suite to average power
+over time and compare RMS amplitudes across seven frequency bands. This
+measures spectral balance independently of the random sample sequence.
+Positive dB means our mixer is louder. The comparison
 exits nonzero on timing, silence or group threshold failures. Limits track
-the current baseline, including known gaps in noise and phaser levels.
+the current baseline, including known gaps in slide pitch and phaser levels.
 This test excludes NDSP, physical speakers and phase-sensitive comparisons.
 
 ## Audio test on 3DS
@@ -120,6 +123,8 @@ It reads the cart's packed song and SFX data, including RAM edits.
 `music()` supports pattern flags, channel reservations and fades.
 Pitch increments, waveform levels, organ harmonics, phaser detuning and
 slide direction were checked against isolated PICO-8 0.2.7 recordings.
+Instrument 6 combines filtered noise and broadband noise using a
+pitch-dependent gain curve fitted to reference levels and autocorrelation.
 Waveforms and effects are approximations. Custom instruments, filters
 and exact PICO-8 mixing behavior remain pending.
 

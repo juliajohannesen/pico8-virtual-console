@@ -37,10 +37,12 @@ def probes():
 
     marker()
     for inst, label in enumerate(WAVES):
+        # Noise needs many windows for a stable estimate of band energy.
+        speed = 64 if label=='noise' else 8
         for base in (0, 32):
             for i in range(32):
-                cases.append((label, base+i, position+i*8*TICK, 8*TICK))
-            pattern(8, [(base+i, inst, 7, 0) for i in range(32)])
+                cases.append((label, base+i, position+i*speed*TICK, speed*TICK))
+            pattern(speed, [(base+i, inst, 7, 0) for i in range(32)])
     for volume in range(8):
         cases.append(('volume', volume, position+volume*4*8*TICK, 4*8*TICK))
     pattern(8, [(33, 0, i//4, 0) for i in range(32)])
@@ -137,6 +139,12 @@ def spectrum(x):
     return np.abs(np.fft.rfft(windows*np.hanning(1024)))
 
 
+def noise_bands(spectrogram):
+    # Compare energy, not the random phases or individual FFT peaks.
+    power = np.mean(spectrogram**2, axis=0)
+    return np.sqrt(np.add.reduceat(power, [0, 8, 16, 32, 64, 128, 256]))
+
+
 def rms(x):
     return np.sqrt(np.mean(x*x))
 
@@ -155,6 +163,8 @@ def compare(cases, reference, mixer):
                 raise SystemExit('Expected silence at volume zero')
             continue
         a, b = spectrum(x), spectrum(y)
+        if group=='noise':
+            a, b = noise_bands(a), noise_bands(b)
         score = (a*b).sum()/max(1, np.linalg.norm(a)*np.linalg.norm(b))
         delta = 20*np.log10(max(1, rms(y))/max(1, rms(x)))
         results.append(dict(group=group, case=key, start=start, samples=length,
@@ -165,7 +175,7 @@ def compare(cases, reference, mixer):
 # Floors for mean and worst-case spectral similarity, then max absolute dB.
 # These guard the current 0.2.7 comparison, including known inaccuracies.
 LIMITS = {
-    'noise': (.70, .40, 14),
+    'noise': (.99, .96, 1.5),
     'phaser': (.98, .95, 9),
     'slide': (.91, .88, .5),
     'drop': (.93, .91, .5),

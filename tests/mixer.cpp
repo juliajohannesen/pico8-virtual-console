@@ -76,7 +76,28 @@ static void checkArpeggio(int effect, int offset, const char* order) {
     assert(render(arp,24*tick)==render(plain,24*tick));
 }
 
+// Compare level and lag-one correlation, independent of the random sequence.
+static void checkNoise(int pitch, double level, double correlation) {
+    Mixer m;
+    auto s = m.ram.data()+256;
+    s[0]=pitch | (2<<6);
+    s[1]=15; // instrument 6, volume 7
+    s[65]=128;
+    m.sfx(0,0);
+    auto pcm=render(m,128*tick);
+    double power=0, lag=0;
+    for (size_t i=1;i<pcm.size();++i) {
+        power+=double(pcm[i])*pcm[i];
+        lag+=double(pcm[i])*pcm[i-1];
+    }
+    assert(std::abs(std::sqrt(power/(pcm.size()-1))/7800-level)<0.045);
+    assert(std::abs(lag/power-correlation)<0.035);
+}
+
 int main(int argc,char** argv) {
+    checkNoise(0,0.40,0.978);
+    checkNoise(33,0.49,0.845);
+    checkNoise(63,0.87,0.045);
     checkArpeggio(6,0,"001122330011223300112233");
     checkArpeggio(7,4,"222233330000111122223333");
     checkTimbre();
