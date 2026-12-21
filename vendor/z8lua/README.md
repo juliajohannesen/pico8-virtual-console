@@ -15,5 +15,6 @@ Local changes from the vendored upstream snapshot:
   (fixes an out-of-bounds read at `sin(0.25)`/`cos(0.5)`).
 - `lpico8lib.c`: cast `tostr` integer formatting arguments to match printf
   formats on platforms such as ARM newlib where `uint32_t` is `unsigned long`.
-- `fix32.h`: add `int`/`unsigned int` constructors when those differ from
-  `int32_t`/`uint32_t`, fixing overload ambiguity on ARM.
+- `fix32.h`: add `int`/`unsigned int` constructors and casts when those differ
+  from `int32_t`/`uint32_t`, fixing overload ambiguity and integer conversions on
+  ARM.

@@ -78,11 +78,13 @@ struct fix32
     inline explicit operator int64_t()  const { return m_bits >> 16; }
     inline explicit operator uint64_t() const { return m_bits >> 16; }
 
-    // Additional casts for long and unsigned long on architectures where
+    // Additional casts for built-in integer types on architectures where
     // these are not the same types as their cstdint equivalents.
     template<typename T,
              typename std::enable_if<(std::is_same<T, long>::value ||
-                                      std::is_same<T, unsigned long>::value) &&
+                                      std::is_same<T, unsigned long>::value ||
+                                      std::is_same<T, int>::value ||
+                                      std::is_same<T, unsigned int>::value) &&
                                      !std::is_same<T, int32_t>::value &&
                                      !std::is_same<T, uint32_t>::value &&
                                      !std::is_same<T, int64_t>::value &&
