@@ -1,0 +1,16 @@
+# Local builds
+/build/
+/build-*/
+/cmake-build-*/
+CMakeUserPresets.json
+*.o
+*.elf
+
+# Generated 3DS packages and assets
+*.3dsx
+*.cia
+*.smdh
+*.romfs
+
+# Local Qt Creator settings
+*.user
