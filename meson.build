@@ -145,14 +145,28 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
         input: cart_target[0],
         output: name + '-screen.raw',
         command: [screen_capture, runtime_dir, '@INPUT@', '60', '@OUTPUT@'])
+    locale_output = []
+    banner_args = []
+    banner_files = files('aux/cia/banner.py', 'aux/cia/banner.cgfx-header')
+    if get_option('vc_candidate')
+      locale_output = [name + '-banner-ue.cgfx']
+      banner_args = ['--vc-candidate']
+      banner_files += files('aux/cia/vc.cgfx-header', 'aux/cia/vc-ue.cgfx-header',
+                            'aux/cia/common2.la8', 'aux/cia/fonts/NunitoSans-Variable.ttf')
+    endif
     home = custom_target(name + '-presentation',
         input: [cart_target[0], screen],
-        output: [name + '-icon.png', name + '-banner.png', name + '-title.json'],
+        output: [name + '-icon.png', name + '-banner.png', name + '-title.json',
+                 name + '-banner.cgfx', name + '-banner-left.png', name + '-banner-right.png'] + locale_output,
         command: renderer + ['-B', presentation, '@INPUT0@', name, '--profile', name,
                              '--screen', '@INPUT1@',
                              '--title=' + display_title,
-                             '--publisher=' + publisher],
-        depend_files: presentation + compiler_files)
+                             '--publisher=' + publisher] + banner_args,
+        depend_files: presentation + banner_files + compiler_files)
+    locale_args = []
+    if get_option('vc_candidate')
+      locale_args = ['-ueci', home[6], '-a', files('aux/cia/pico8-startup.wav')[0]]
+    endif
     cia_icon = home[0]
     if name == 'game' and get_option('game_icon') != ''
       cia_icon = game_custom_icon[0]
@@ -160,7 +174,7 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
     custom_target(name == 'game' ? 'cia' : 'runtime-cia',
         input: inputs, output: 'p8vc-' + name + '.cia',
         command: [pack_cia, '@PRIVATE_DIR@', native[0], spec, '@OUTPUT@',
-                  cia_icon, home[1], home[2], '@INPUT@'],
+                  cia_icon, home[3], home[2]] + locale_args + ['@INPUT@'],
         depend_files: files('aux/cia/build.sh'), console: true)
   endif
 endforeach

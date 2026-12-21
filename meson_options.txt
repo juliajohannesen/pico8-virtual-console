@@ -18,3 +18,5 @@ option('game_unique_id', type: 'string', value: '0xF8C73',
        description: 'CIA unique ID in hex (0x00000..0xFFFFF; 0xF8C71 counter and 0xF8C72 Starfall are reserved)')
 option('game_icon', type: 'string', value: '',
        description: 'Optional custom PNG normalized to 48x48 for the game CIA HOME Menu icon (3DSX/HBL icon stays generated)')
+option('vc_candidate', type: 'boolean', value: false,
+       description: 'Experimental HOME banner with USA English VC plaque (requires hardware testing)')

@@ -12,9 +12,19 @@ cp "$2" "$stage/runtime.elf"
 cp "$3" "$stage/title.rsf"
 output="$PWD/$4"
 cp "$5" "$stage/icon.png"
-cp "$6" "$stage/banner.png"
+cp "$6" "$stage/banner.cgfx"
 cp "$7" "$stage/title.json"
 shift 7
+locale_args=()
+if [[ $1 == -ueci ]]; then
+    cp "$2" "$stage/banner-ue.cgfx"
+    locale_args=(-ueci banner-ue.cgfx)
+    shift 2
+fi
+if [[ $1 == -a ]]; then
+    cp "$2" "$stage/hover.wav"
+    shift 2
+fi
 mkdir -p "$stage/romfs/game"
 cp "$1" "$stage/romfs/game/game.p8"
 cp "$2" "$stage/romfs/game/game.src"
@@ -46,6 +56,7 @@ chmod +x ./makerom "$banner"
 echo 'P8VC_PROGRESS cia.icon'
 python - "$banner" <<'PY'
 import json
+from pathlib import Path
 import subprocess
 import sys
 import wave
@@ -55,12 +66,13 @@ with open("title.json", encoding="utf-8") as source:
 subprocess.run([sys.argv[1], "makesmdh", "-s", title["short_title"],
                 "-l", title["long_title"], "-p", title["publisher"],
                 "-i", "icon.png", "-o", "icon.icn"], check=True)
-with wave.open("silent.wav", "wb") as sound:
-    sound.setparams((1, 2, 16000, 0, "NONE", "NONE"))
-    sound.writeframes(bytes(3200))
+if not Path("hover.wav").exists():
+    with wave.open("hover.wav", "wb") as sound:
+        sound.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+        sound.writeframes(bytes(3200))
 PY
 echo 'P8VC_PROGRESS cia.banner'
-"$banner" makebanner -i banner.png -a silent.wav -o banner.bnr
+"$banner" makebanner -ci banner.cgfx "${locale_args[@]}" -a hover.wav -o banner.bnr
 echo 'P8VC_PROGRESS cia.makerom'
 ./makerom -f cia -rsf title.rsf -elf runtime.elf -icon icon.icn -banner banner.bnr -o "$output"
 BUILD
