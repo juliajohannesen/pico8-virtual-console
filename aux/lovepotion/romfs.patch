@@ -1,0 +1,28 @@
+--- a/source/modules/filesystem/physfs/filesystem.cpp
++++ b/source/modules/filesystem/physfs/filesystem.cpp
+@@ -28,2 +28,7 @@
+ {
++#if defined(__3DS__)
++    // boot.lua mounts this path as the fused game source.
++    if (!envIsHomebrew())
++        return "romfs:/game";
++#endif
+ #if defined(__EMULATION__)
+@@ -307,2 +312,10 @@
+         {
++#if defined(__3DS__)
++            // The mounted game is read-only. Keep installed-title saves on SD.
++            if (!envIsHomebrew())
++            {
++                this->fullPaths[path] = "sdmc:/3ds/p8vc";
++                break;
++            }
++#endif
+             if (Console::Is(Console::CAFE))
+--- a/source/modules/love/scripts/callbacks.lua
++++ b/source/modules/love/scripts/callbacks.lua
+@@ -252,3 +252,3 @@
+                     if not love.quit or not love.quit() then
+-                        love.audio.stop()
++                        if love.audio then love.audio.stop() end
+                         return a or 0

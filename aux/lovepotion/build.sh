@@ -2,6 +2,7 @@
 set -euo pipefail
 workdir=${1:?Build via meson compile -C build/meson lovepotion}
 mkdir -p "$workdir"
+cp "$4" "$workdir/romfs.patch"
 
 # Run everything, including the cross-CMake wrapper, in the toolbox.
 toolbox run --container devkitpro bash -l -s -- "$workdir" <<'BUILD'
@@ -24,6 +25,18 @@ fetch_source() {
 fetch_source lovebrew/lovepotion 7f2b36a4fb472287dbb9c55151dbd8b26410b376 lovepotion
 fetch_source love2d/lua-https e1b77046dd3cf1a9f61ddeb63cb39d47c844c089 lua-https
 
+# Always apply to the pinned version, including on incremental builds.
+sources=(source/modules/filesystem/physfs/filesystem.cpp source/modules/love/scripts/callbacks.lua)
+mkdir -p pristine
+git -C lovepotion archive HEAD "${sources[@]}" | tar -x -C pristine
+sed -i 's/\r$//' pristine/source/modules/love/scripts/callbacks.lua
+patch -s -d pristine -p1 < romfs.patch
+for file in "${sources[@]}"; do
+    if ! cmp -s "pristine/$file" "lovepotion/$file"; then
+        cp "pristine/$file" "lovepotion/$file"
+    fi
+done
+
 # Upstream applies a LuaSocket patch at configure time. Normalize a trailing
 # space in the disposable source copy so the unix.h deletion matches.
 header=lovepotion/libraries/luasocket/libluasocket/unix.h
@@ -43,3 +56,4 @@ BUILD
 
 cp "$workdir/3ds/lovepotion.elf" "$2"
 cp "$workdir/3ds/lovepotion.3dsx" "$3"
+tar -C "$workdir/lovepotion/platform/ctr" -cf "$5" romfs icon.png
