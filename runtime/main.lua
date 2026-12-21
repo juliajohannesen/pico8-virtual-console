@@ -13,7 +13,16 @@ local palette = {
 local diagnostics = require("diagnostics")
 local custom = love.filesystem.getInfo("game.p8") ~= nil
 local name, source, failure, scroll = "game.p8", "", nil, 0
-local stats, seconds, frames, fps = false, 0, 0, 0
+local stats, seconds, frames = false, 0, 0
+local report = {}
+local clock = love.timer.getTime
+local profile = {clock=clock}
+local function resetProfile()
+    seconds, frames = 0, 0
+    profile.update, profile.draw, profile.upload, profile.present = 0,0,0,0
+    profile.ticks, profile.draws, profile.skips, profile.discarded, profile.presents = 0,0,0,0,0
+end
+resetProfile()
 local cart, texture
 local mapped = {}
 local demo = love.filesystem.getInfo("graphics.p8") ~= nil
@@ -43,6 +52,14 @@ local function launch()
         source = text
     end
     cart = loadcart(text,path,p8audio,diagnostics.capture)
+    cart.profile = profile
+    local present = love.graphics.present
+    function love.graphics.present()
+        local begin = clock()
+        present()
+        profile.present = profile.present + clock() - begin
+        profile.presents = profile.presents + 1
+    end
 end
 
 function love.load()
@@ -66,6 +83,7 @@ end
 function love.update(dt)
     if failure then return end
     seconds = seconds+dt
+    profile.discarded = profile.discarded + math.max(0,elapsed+dt-0.1)
     elapsed = math.min(elapsed+dt, 0.1)
     local period = 1/cart.hz
     if elapsed < period then
@@ -79,10 +97,7 @@ function love.update(dt)
         elapsed = elapsed-period
     end
     audioOK, underruns = p8audio.deviceStatus()
-    if not cart.stopped then frames=frames+1 end
-    if seconds>=1 then
-        fps,seconds,frames = math.floor(frames/seconds+0.5),0,0
-    end
+    local begin = clock()
     if not texture then
         texture = love.graphics.newImage(love.image.newImageData(128,128,"rgba8"))
         texture:setFilter("nearest","nearest")
@@ -92,6 +107,22 @@ function love.update(dt)
         mapped[i+1] = palette[index%16 + (index>=128 and 17 or 1)]
     end
     texture:uploadIndexed4(cart.video, mapped, cart.background)
+    profile.upload = profile.upload + clock() - begin
+    frames = frames+1
+    if seconds>=1 then
+        local function avg(total,count) return 1000*total/math.max(1,count) end
+        report = {
+            string.format("Target %d   Ticks %.1f/s",cart.hz,profile.ticks/seconds),
+            string.format("Uploads %.1f/s   Skips %d",frames/seconds,profile.skips),
+            string.format("Update %.2f ms",avg(profile.update,profile.ticks)),
+            string.format("Draw %.2f ms",avg(profile.draw,profile.draws)),
+            string.format("Upload %.2f ms",avg(profile.upload,frames)),
+            string.format("Present %.2f ms",avg(profile.present,profile.presents)),
+            string.format("Discarded %.1f ms",profile.discarded*1000),
+            string.format("Lua %d KiB   Underruns %d",collectgarbage("count"),underruns),
+        }
+        resetProfile()
+    end
 end
 
 function love.draw(screen)
@@ -111,11 +142,8 @@ function love.draw(screen)
         love.graphics.print(cart.stopped, 24, 70)
         love.graphics.print("START: exit", 24, 122)
     elseif screen=="bottom" and stats then
-        love.graphics.print("Rendered: "..fps.." FPS",24,36)
-        love.graphics.print("Target: "..cart.hz.." FPS",24,64)
-        love.graphics.print("Lua: "..math.floor(collectgarbage("count")).." KiB",24,92)
-        love.graphics.print("Audio underruns: "..underruns,24,120)
-        love.graphics.print("Y: back    START: exit",24,154)
+        for i,line in ipairs(report) do love.graphics.print(line,12,4+(i-1)*22) end
+        love.graphics.print("Y: back    START: exit",12,210)
     elseif screen=="bottom" and custom then
         love.graphics.print(name:gsub("[^ -~]","?"):sub(1,30),20,36)
         love.graphics.print("D-pad: move    B: O    A: X",20,82)

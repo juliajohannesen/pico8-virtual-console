@@ -12,6 +12,7 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
     local held, pressed = {}, {}
     local api = {}
     installLibrary(api)
+    if machine.seed then api.srand(machine.seed) end
     if audio then
         if audio.reset then audio.reset() end
         machine.audioWrite = audio.write
@@ -23,6 +24,7 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
         api.sfx, api.music = function() end, function() end
     end
     installMemory(api,machine,rom)
+    machine.peek = api.peek
     local ticks = 0
 
     installGraphics(api,machine)
@@ -124,8 +126,23 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
             pressed[i] = frames and (frames==0 or (delay~=255 and frames>=delay and (frames-delay)%interval==0))
         end
         ticks = ticks+1
+        local profile = machine.profile
+        local begin = profile and profile.clock()
         if update then update() end
-        if not skip_draw and api._draw then api._draw() end
+        if profile then
+            local now = profile.clock()
+            profile.update = profile.update + now - begin
+            profile.ticks = profile.ticks + 1
+            if skip_draw then profile.skips = profile.skips + 1 end
+            begin = now
+        end
+        if not skip_draw and api._draw then
+            api._draw()
+            if profile then
+                profile.draw = profile.draw + profile.clock() - begin
+                profile.draws = profile.draws + 1
+            end
+        end
     end
     function machine.step(keys,skip_draw)
         if machine.restart then
@@ -136,9 +153,9 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
     end
 end
 
-return function(text,name,audio,capture)
+return function(text,name,audio,capture,seed)
     local code,rom = parse(text)
-    local machine = {capture=capture}
+    local machine = {capture=capture,seed=seed}
     boot(machine,code,rom,name,audio,"")
     return machine
 end

@@ -22,10 +22,11 @@ FTPD to `sdmc:/3ds/p8vc-game/p8vc-game.3dsx` and launch **P8VC Game** from
 HBL. The 3DSX embeds the translated cart and its original Lua source.
 
 - **D-pad**, **B** and **A** map to directions, O and X. **START** exits.
-- **Y** toggles measured frame uploads per second, the cart's target FPS
-  and Lua memory use. Skipped draws during catch-up count only once.
-  **Audio underruns** counts times the worker found the entire playback
-  queue empty after startup. Check whether it increases during a slowdown.
+- **Y** toggles a roughly one-second sample of simulated ticks and frame
+  uploads per second, skipped draws, discarded elapsed time and mean times
+  per update, draw, texture upload and presentation call. Presentation
+  includes any blocking in `love.graphics.present`. The last row shows
+  Lua memory and total audio underruns since startup.
 - Translation errors appear in the build output with the source location.
   A cart load or execution error freezes the last frame and shows details
   on the bottom screen. Use **Up/Down** to scroll. Lua errors include the
@@ -33,6 +34,15 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
 
 This target accepts text cartridges only. PNG cartridges, multi-file
 `#include` projects and some PICO-8 APIs are still unsupported.
+
+## Headless replay
+
+Run `luajit -joff tests/replay.lua build/meson/game.p8 > build/baseline.csv`
+after building a game. The replay uses seed 1 and scripted Celeste controls
+for 300 ticks. It records Adler-32 checksums of logical RAM, packed screen
+and display palette on tick 1 and every 30 ticks. Compare CSVs with `diff`.
+Host CPU timings on stderr exclude hashing, hardware presentation and audio.
+Run both versions with the same interpreter and translated cart.
 
 ## Standard library test on 3DS
 

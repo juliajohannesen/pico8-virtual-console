@@ -28,12 +28,14 @@ local text,printed,quit
 local noop = function() end
 p8audio = {write=noop,music=noop,sfx=noop,deviceStatus=function() return true,3 end}
 love = {
+    timer={getTime=os.clock},
     filesystem={
         getInfo=function(path) return path=="game.p8" or nil end,
         read=function(path) return path=="game.src" and "custom.p8\n"..text or text end,
     },
     joystick={getJoysticks=function() return {{isGamepadDown=function() return false end}} end},
     graphics={
+        present=noop,
         print=function(s) printed[#printed+1]=s end,
         newImage=function() return {setFilter=noop,uploadIndexed4=noop} end,
     },
@@ -54,8 +56,11 @@ start("function _update() end")
 for i=1,31 do love.update(1/30) end
 assert(screen():find("custom.p8",1,true))
 love.gamepadpressed(nil,"y")
-assert(screen():find("Rendered: 30 FPS",1,true) and screen():find("Lua:",1,true))
-assert(screen():find("Audio underruns: 3",1,true))
+assert(screen():find("Ticks 30.0/s",1,true) and screen():find("Lua ",1,true))
+assert(screen():find("Underruns 3",1,true))
+love.graphics.present()
+love.update(1.2)
+assert(screen():find("Skips 2",1,true) and screen():find("Discarded 1100.0 ms",1,true))
 start("function _update() assert(false,'"..string.rep("a",300).."') end")
 love.update(1/30)
 local before=screen()
