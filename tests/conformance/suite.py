@@ -50,6 +50,16 @@ def probes():
             cases.append((label, speed, position+effect*4*speed*TICK, 4*speed*TICK))
             notes.extend((p, 0, 6, effect) for p in (21, 33, 28, 37))
         pattern(speed, notes)
+    # Cross the speed cutoff with independent changes in volume and instrument.
+    for speed in (8, 9):
+        notes = []
+        for effect in (6, 7):
+            cases.append((EFFECTS[effect]+'-mixed', speed, position+len(notes)*speed*TICK,
+                          16*speed*TICK))
+            for i in range(16):
+                notes.append(((21, 33, 28, 37)[i%4], i%4 if i>=8 else 0,
+                              (7, 2, 5, 0)[i%4] if i<8 else 6, effect))
+        pattern(speed, notes)
     cases.append(('chord', 4, position, 30*8*TICK))
     pattern(8, *[[(p, i, 3, 0)]*30+[(0, 0, 0, 0)]*2 for i, p in enumerate((21, 25, 28, 33))])
     marker()
@@ -161,8 +171,8 @@ LIMITS = {
     'drop': (.93, .91, .5),
     'fade-in': (.98, .97, 1.5),
     'fade-out': (.98, .97, 1.5),
-    'fast-arp': (.78, .58, .5),
-    'slow-arp': (.48, .42, .5),
+    'fast-arp-mixed': (.96, .95, .8),
+    'slow-arp-mixed': (.96, .95, .8),
 }
 
 

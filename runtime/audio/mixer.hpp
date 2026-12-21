@@ -102,13 +102,17 @@ class Mixer {
         const auto* s = sound(v.sound);
         int size = duration(s);
         int index = v.note;
-        int effect = (s[index*2+1]>>4)&7;
+        int lo = s[index*2], hi = s[index*2+1];
+        int effect = (hi>>4)&7;
+        int pitch = lo&63;
         if (effect>=6) {
             int stride = tick*(effect==6 ? 4 : 8)/(s[65]<=8 ? 2 : 1);
-            index = (index&~3) + (v.elapsed/stride)%4;
+            // The arpeggio clock follows the position in the entire SFX.
+            int selected = (index&~3) + ((index*size+v.elapsed)/stride)%4;
+            // Only pitch cycles. Timbre and volume follow the tracker row.
+            pitch = s[selected*2]&63;
         }
-        int lo = s[index*2], hi = s[index*2+1];
-        float step = steps[lo&63], volume = float((hi>>1)&7)/7;
+        float step = steps[pitch], volume = float((hi>>1)&7)/7;
         float t = float(v.elapsed)/size;
         if (effect==1 && index>0) {
             // A slide arrives at the marked note from the previous one.

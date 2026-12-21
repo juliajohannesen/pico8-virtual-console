@@ -84,13 +84,14 @@ default, including `reference.wav`, `mixer.wav` and `report.json`.
 
 The suite sweeps all 64 pitches for each built-in waveform, checks all
 eight volume levels, exercises the eight effect settings at speeds 6 and
-16, and plays a four-channel chord. Silence and sync are checked directly.
+16, tests arpeggios with changing instruments and volumes at speeds 8
+and 9, and plays a four-channel chord. Silence and sync are checked directly.
 For the other cases, the report records the waveform pitch, volume or
 effect speed in `case`, the sample range, magnitude spectrogram cosine
 similarity (1 is a match) and RMS level difference in dB after a single
 gain calibration. Positive dB means our mixer is louder. The comparison
 exits nonzero on timing, silence or group threshold failures. Limits track
-the current baseline, including known gaps in noise and arpeggios.
+the current baseline, including known gaps in noise and phaser levels.
 This test excludes NDSP, physical speakers and phase-sensitive comparisons.
 
 ## Audio test on 3DS

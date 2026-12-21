@@ -52,7 +52,33 @@ static void checkTimbre() {
     assert(std::abs(slide[100])<150 && audible(slide));
 }
 
+// Compare against the pitch order heard in the speed-6 reference, expanded
+// to one plain note per tick. The slow group starts 24 ticks into the SFX.
+static void checkArpeggio(int effect, int offset, const char* order) {
+    Mixer arp, plain;
+    auto s = arp.ram.data()+256;
+    auto p = plain.ram.data()+256;
+    s[65]=6;
+    p[65]=1;
+    const int pitches[] = {21,33,28,37};
+    const int volumes[] = {7,2,5,0};
+    for (int i=0;i<4;++i) {
+        s[2*(offset+i)]=pitches[i] | (i<<6);
+        s[2*(offset+i)+1]=(volumes[i]<<1) | (effect<<4);
+    }
+    for (int i=0;i<24;++i) {
+        int row=i/6;
+        p[2*i]=pitches[order[i]-'0'] | (row<<6);
+        p[2*i+1]=volumes[row]<<1;
+    }
+    arp.sfx(0,0,offset);
+    plain.sfx(0,0);
+    assert(render(arp,24*tick)==render(plain,24*tick));
+}
+
 int main(int argc,char** argv) {
+    checkArpeggio(6,0,"001122330011223300112233");
+    checkArpeggio(7,4,"222233330000111122223333");
     checkTimbre();
     Mixer m;
     assert(!audible(render(m,512)));
