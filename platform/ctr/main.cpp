@@ -22,7 +22,11 @@ unsigned buttons(u32 keys) {
 
 void run() {
     auto display = std::make_unique<p8::Display>();
-    auto machine = std::make_unique<p8::Machine>(p8::install);
+    auto machine = std::make_unique<p8::Machine>(p8::install,[](int a,uint8_t value) {
+        LightLock_Lock(&p8::lock);
+        p8::mixer.write(a,value);
+        LightLock_Unlock(&p8::lock);
+    });
     if (!display->init()) machine->error = "Display initialization failed";
     else machine->load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src");
     bool stats = false, refresh = true, first = true;

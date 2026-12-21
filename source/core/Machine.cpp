@@ -63,9 +63,32 @@ double number(lua_State* L, int table, const char* key) {
 }
 }
 
-Machine::Machine(void (*installAudio)(lua_State*)) : L(luaL_newstate()) {
+int Machine::install(lua_State* L) {
+    auto& self = *static_cast<Machine*>(lua_touserdata(L,lua_upvalueindex(1)));
+    auto& m = self.memory;
+    m.rom.fill(0);
+    lua_pushnil(L);
+    while (lua_next(L,2)) {
+        unsigned a = lua_tointeger(L,-2);
+        if (a<m.rom.size()) m.rom[a] = lua_tointeger(L,-1);
+        lua_pop(L,1);
+    }
+    lua_settop(L,1);
+    m.reset();
+    self.graphics.reset();
+    installMemory(L,m);
+    self.text.install(L);
+    installGraphics(L,self.graphics);
+    return 0;
+}
+
+Machine::Machine(void (*installAudio)(lua_State*), void (*writeAudio)(int,uint8_t)) : L(luaL_newstate()) {
     if (!L) { error = "Could not allocate Lua state"; return; }
+    memory.audioWrite = writeAudio;
     luaL_openlibs(L);
+    lua_pushlightuserdata(L,this);
+    lua_pushcclosure(L,install,1);
+    lua_setglobal(L,"p8native");
     if (installAudio) installAudio(L);
 }
 
@@ -127,30 +150,11 @@ int Machine::memoryKiB() const {
 }
 
 uint8_t Machine::peek(unsigned address) {
-    lua_getfield(L,cart,"peek");
-    lua_pushinteger(L,address);
-    lua_call(L,1,1);
-    auto value = uint8_t(lua_tointeger(L,-1));
-    lua_pop(L,1);
-    return value;
+    return memory.read(address);
 }
 
 void Machine::pixels(uint8_t* screen, uint8_t* palette) {
-    std::fill_n(screen,8192,uint8_t(number(L,cart,"background")));
-    lua_getfield(L,cart,"video");
-    lua_pushnil(L);
-    while (lua_next(L,-2)) {
-        int index = lua_tointeger(L,-2);
-        if (index>=1 && index<=8192) screen[index-1] = lua_tointeger(L,-1);
-        lua_pop(L,1);
-    }
-    lua_pop(L,1);
-    lua_getfield(L,cart,"display");
-    for (int i=0;i<16;++i) {
-        lua_rawgeti(L,-1,i);
-        palette[i] = lua_tointeger(L,-1);
-        lua_pop(L,1);
-    }
-    lua_pop(L,1);
+    std::copy_n(memory.screen(),8192,screen);
+    for (int i=0;i<16;++i) palette[i] = memory.read(0x5f10+i);
 }
 }

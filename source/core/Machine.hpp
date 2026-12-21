@@ -2,13 +2,16 @@
 
 #include <cstdint>
 #include <string>
+#include "modules/graphics/Graphics.hpp"
+#include "modules/text/Text.hpp"
 
 struct lua_State;
 
 namespace p8 {
 class Machine {
 public:
-    explicit Machine(void (*installAudio)(lua_State*) = nullptr);
+    explicit Machine(void (*installAudio)(lua_State*) = nullptr,
+                     void (*writeAudio)(int,uint8_t) = nullptr);
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -25,6 +28,10 @@ public:
     double updateSeconds = 0, drawSeconds = 0;
 
 private:
+    Memory memory;
+    Graphics graphics{memory};
+    Text text{graphics};
+    static int install(lua_State*);
     lua_State* L;
     bool check(int status);
 };

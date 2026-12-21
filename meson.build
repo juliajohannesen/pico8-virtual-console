@@ -153,7 +153,12 @@ if has_cpp and lua.found()
 endif
 
 # Both frontends run the same interpreter API and cartridge implementation.
-core = files('source/core/Scheduler.hpp', 'source/core/Machine.cpp', 'source/core/Machine.hpp')
+core = files(
+    'source/modules/memory/Memory.hpp', 'source/modules/memory/Memory.cpp',
+    'source/modules/memory/wrap_memory.cpp', 'source/modules/graphics/Graphics.hpp',
+    'source/modules/graphics/Graphics.cpp', 'source/modules/graphics/wrap_graphics.cpp',
+    'source/modules/text/Text.hpp', 'source/modules/text/wrap_text.cpp',
+    'source/core/Scheduler.hpp', 'source/core/Machine.cpp', 'source/core/Machine.hpp')
 embedded_lua = dependency('lua5.1', native: true, required: false)
 if not embedded_lua.found()
   embedded_lua = subproject('lua51').get_variable('lua_dep')
@@ -170,8 +175,7 @@ native = custom_target('native',
     command: [find_program('aux/ctr/build.sh'), '@PRIVATE_DIR@', '@OUTPUT0@', '@OUTPUT1@', '@INPUT@'],
     console: true)
 native_runtime = ['runtime/diagnostics.lua', 'runtime/pico.lua', 'runtime/stdlib.lua',
-    'runtime/bits.lua', 'runtime/text.lua', 'runtime/cartridge.lua', 'runtime/memory.lua',
-    'runtime/graphics.lua']
+    'runtime/bits.lua', 'runtime/cartridge.lua']
 custom_target('native-game', input: native_runtime + [selected_cart],
     output: 'p8vc-native.3dsx',
     command: [find_program('aux/3dsx/build.sh'), native[0], native[1], '@OUTPUT@', 'P8VC Native', '@INPUT@'],
