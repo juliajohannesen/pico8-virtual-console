@@ -161,7 +161,7 @@ class Mixer {
         }
         float step = steps[pitch], volume = float((hi>>1)&7)/7;
         // Tracker effects advance in whole ticks, including the initial
-        // tick at the starting pitch. Vibrato has its own continuous clock.
+        // tick at the starting pitch.
         float progress = (effect==1 || (effect>=3 && effect<=5))
             ? float(v.elapsed/tick)/std::max(1,int(s[65])) : 0;
         if (effect==1) {
@@ -174,14 +174,17 @@ class Mixer {
             step = std::floor(step*65536)/65536;
             volume = startVolume+(volume-startVolume)*progress;
         } else if (effect==2) {
-            float cycle = v.elapsed*(7.5f/rate)+0.25f;
-            step *= 1+0.015f*triangle(cycle-std::floor(cycle));
+            // Two ticks per step. Using the SFX position preserves phase
+            // across short notes and follows loop jumps and playback offsets.
+            constexpr int depth[] = {0,1,2,1,0,-1,-2,-1};
+            int phase = ((index*size+v.elapsed)/(2*tick))%8;
+            step = std::floor(step*65536*(128+depth[phase])/128)/65536;
         } else if (effect==3) {
             step = std::floor(step*65536*(1-progress))/65536;
         } else if (effect==4) volume *= progress;
         else if (effect==5) volume *= 1-progress;
         int instrument = (lo>>6)|((hi&1)<<2);
-        bool bend = effect==1 || effect==3;
+        bool bend = effect>=1 && effect<=3;
         int offset = v.elapsed%tick;
         auto& tail = v.tail;
         float value = 0;

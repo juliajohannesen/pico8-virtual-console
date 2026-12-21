@@ -147,7 +147,33 @@ static void checkBends() {
     checkTick(2615); // no second tick to lower the pitch
 }
 
+static void checkVibrato() {
+    Mixer m;
+    auto s=m.ram.data()+256;
+    s[65]=5; // deliberately out of sync with the 16-tick modulation cycle
+    s[66]=1;
+    s[67]=4;
+    for (int i=0;i<4;++i) {
+        s[2*i]=33;
+        s[2*i+1]=14 | (2<<4);
+    }
+    // Measured A4 phase increments, each held for two ticks.
+    const int steps[] = {1307,1317,1327,1317,1307,1296,1286,1296};
+    auto checkTick = [&](int position) {
+        float start=m.voices[0].phase;
+        render(m,tick);
+        float cycles=start+tick*steps[(position/2)%8]/65536.0f;
+        assert(m.voices[0].phase==cycles-std::floor(cycles));
+    };
+    m.sfx(0,0);
+    for (int i=0;i<20;++i) checkTick(i);
+    for (int i=5;i<20;++i) checkTick(i); // loop jumps to row 1
+    m.sfx(0,0,2);
+    checkTick(10);
+}
+
 int main(int argc,char** argv) {
+    checkVibrato();
     checkBends();
     checkPhaserContinuity();
     checkNoise(0,0.40,0.978);

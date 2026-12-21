@@ -61,6 +61,15 @@ def probes():
         for pitch in (45, 60, 33, 12):
             notes.extend([(pitch, 0, 7, 3), (0, 0, 0, 0)])
         pattern(speed, notes+[(0, 0, 0, 0)]*16)
+    # Repeated notes expose unwanted phase resets. Five-tick rows also
+    # straddle the two-tick vibrato steps, while long rows span two cycles.
+    for speed in (1, 5, 32):
+        notes = []
+        for pitch in (12, 33, 45, 63):
+            cases.append(('vibrato-'+str(speed), pitch, position+len(notes)*speed*TICK,
+                          8*speed*TICK))
+            notes.extend([(pitch, 0, 6, 2)]*8)
+        pattern(speed, notes)
     # Cross the speed cutoff with independent changes in volume and instrument.
     for speed in (8, 9):
         notes = []
@@ -193,6 +202,7 @@ LIMITS = {
     'noise': (.99, .96, 1.5),
     'phaser': (.995, .99, .3),
     'phaser-beat': (.995, .99, .3),
+    **{group: (.999, .998, .1) for group in ('vibrato', 'vibrato-1', 'vibrato-5', 'vibrato-32')},
     'slide': (.995, .99, .2),
     'slide-wide': (.995, .99, .2),
     'drop-wide': (.995, .99, .2),
