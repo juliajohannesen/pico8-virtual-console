@@ -51,6 +51,18 @@ builder_app = executable(
   override_options: ['cpp_std=c++17']
 )
 
+test('builder-standalone', builder_app,
+  args: [
+    '--cart', 'carts/stdlib.p8',
+    '--build-dir', meson.current_build_dir() / 'standalone-ui',
+    '--format', 'cia',
+    '--vc-banner',
+    '--overwrite',
+    '--build',
+  ],
+  timeout: 120,
+)
+
 ui_source = 'tests/test_ui.cpp'
 builder_ui_test = executable(
   'p8vc-builder-ui-test',

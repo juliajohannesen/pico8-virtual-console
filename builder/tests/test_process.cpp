@@ -1232,6 +1232,7 @@ exit 0
     profile.outputDir = QDir(temp.path()).filePath(QStringLiteral("preflight out"));
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = true;
     options.toolboxProgram = fakeToolbox;
     BuildController controller(repoRoot, options);
@@ -1285,6 +1286,7 @@ void TestProcess::successfulMultiPhaseBuildAndReconfigure()
     QVERIFY2(!validation.hasErrors(), qPrintable(validation.errors().join(QStringLiteral("; "))));
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     options.cancelGraceMs = 500;
@@ -1496,6 +1498,7 @@ void TestProcess::successfulThreeDsxOnlyBuild()
     profile.outputDir = QStringLiteral("out3dsx");
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     BuildController controller(repoRoot, options);
@@ -1545,6 +1548,7 @@ void TestProcess::successfulRuntimeBuild()
     QVERIFY2(!validation.hasErrors(), qPrintable(validation.errors().join(QStringLiteral("; "))));
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     BuildController controller(repoRoot, options);
@@ -1630,6 +1634,7 @@ void TestProcess::failedBuildErrorSummaryMapping()
         profile.buildDir = QStringLiteral("build");
         profile.outputDir = QStringLiteral("out");
         BuildOptions options;
+    options.standalone = false;
         options.runEnvironmentPreflight = false;
         options.mesonProgram = fakeMeson;
         BuildController controller(repoRoot, options);
@@ -1677,6 +1682,7 @@ void TestProcess::validationFailureStopsBeforeProcesses()
     profile.outputDir = QStringLiteral("out");
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     BuildController controller(repoRoot, options);
@@ -1720,6 +1726,7 @@ void TestProcess::cancellationKillsProcessGroupAndReleasesLock()
     profile.displayTitle = QStringLiteral("Slow Game");
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     options.cancelGraceMs = 300;
@@ -1846,6 +1853,7 @@ void TestProcess::destructorKillsRunningProcessAndReleasesLock()
                                             QStringLiteral("destructor build"),
                                             QStringLiteral("destructor out"));
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     options.cancelGraceMs = 300;
@@ -1894,6 +1902,7 @@ void TestProcess::exportFailureThenRetryWithoutRebuild()
     QVERIFY(writeTextFile(collisionPath, QByteArrayLiteral("existing output")));
 
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     options.overwriteExisting = false;
@@ -1986,6 +1995,7 @@ void TestProcess::saveLogWritesTimestampedLog()
                                             QStringLiteral("log build"),
                                             QStringLiteral("log out"));
     BuildOptions options;
+    options.standalone = false;
     options.runEnvironmentPreflight = false;
     options.mesonProgram = fakeMeson;
     BuildController controller(repoRoot, options);

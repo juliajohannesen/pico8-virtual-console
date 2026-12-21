@@ -4,6 +4,7 @@
 #include "InputValidator.hpp"
 #include "MesonDriver.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -97,7 +98,7 @@ QString buildPhaseLabel(BuildPhase phase)
     case BuildPhase::PrepareCart:
         return QStringLiteral("Prepare cartridge");
     case BuildPhase::BuildRuntime:
-        return QStringLiteral("Build runtime");
+        return QStringLiteral("Prepare runtime");
     case BuildPhase::Package:
         return QStringLiteral("Package");
     case BuildPhase::Export:
@@ -347,7 +348,100 @@ void BuildController::beginValidate()
         finishFailure(lockError, lockError);
         return;
     }
-    beginEnvironment();
+    if (m_options.standalone) {
+        beginStandalone();
+    } else {
+        beginEnvironment();
+    }
+}
+
+void BuildController::beginStandalone()
+{
+    if (m_cancelRequested) {
+        finishCanceled();
+        return;
+    }
+    if (!m_profile.buildCia && !m_profile.build3dsx) {
+        const QString message = QStringLiteral("No output format selected; enable CIA or 3DSX packaging.");
+        finishFailure(message, message);
+        return;
+    }
+
+    QString driver = m_options.standaloneDriver.trimmed();
+    if (!driver.isEmpty()) {
+        driver = resolveRepoPath(driver);
+    } else {
+        driver = QDir(m_repoRoot).filePath(QStringLiteral("builder/standalone/build.py"));
+        if (!QFileInfo(driver).isFile()) {
+            const QString bundled = QDir(QCoreApplication::applicationDirPath())
+                .filePath(QStringLiteral("resources/builder/standalone/build.py"));
+            if (QFileInfo(bundled).isFile()) {
+                driver = bundled;
+            }
+        }
+    }
+    if (!QFileInfo(driver).isFile()) {
+        const QString message = QStringLiteral("Standalone build driver is missing: %1").arg(driver);
+        finishFailure(message, message);
+        return;
+    }
+
+    QString python = m_options.pythonProgram.trimmed();
+#if defined(Q_OS_WIN)
+    if (python.isEmpty() || python == QLatin1String("python3")) {
+        const QStringList candidates = {
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("python/python.exe")),
+            QDir(m_repoRoot).filePath(QStringLiteral("builder/runtime/python/python.exe")),
+        };
+        python = QStringLiteral("python");
+        for (const QString& candidate : candidates) {
+            if (QFileInfo(candidate).isFile()) {
+                python = candidate;
+                break;
+            }
+        }
+    }
+#else
+    if (python.isEmpty()) {
+        python = QStringLiteral("python3");
+    }
+#endif
+
+    setPhase(BuildPhase::PrepareCart);
+    appendLog(QStringLiteral("Standalone engine: using the prebuilt ARM runtime; Meson and Toolbx are not required."));
+    QStringList arguments = {
+        QStringLiteral("-B"), driver,
+        QStringLiteral("--mode"),
+        m_profile.mode == PackageMode::StarfallRuntime ? QStringLiteral("runtime") : QStringLiteral("game"),
+        QStringLiteral("--cart"), resolveRepoPath(m_profile.cartPath),
+        QStringLiteral("--build-dir"), m_buildDir,
+        QStringLiteral("--formats"),
+    };
+    if (m_profile.buildCia) {
+        arguments << QStringLiteral("cia");
+    }
+    if (m_profile.build3dsx) {
+        arguments << QStringLiteral("3dsx");
+    }
+    arguments
+        << QStringLiteral("--title") << m_profile.displayTitle
+        << QStringLiteral("--publisher") << m_profile.publisher
+        << QStringLiteral("--internal-title") << m_profile.internalTitle
+        << QStringLiteral("--product-code") << m_profile.productCode
+        << QStringLiteral("--unique-id") << m_profile.uniqueId;
+    if (!m_profile.customIconPath.trimmed().isEmpty()) {
+        arguments << QStringLiteral("--custom-icon") << resolveRepoPath(m_profile.customIconPath);
+    }
+    if (!m_profile.menuIconsDir.trimmed().isEmpty()) {
+        arguments << QStringLiteral("--menu-icons") << resolveRepoPath(m_profile.menuIconsDir);
+    }
+    if (!m_profile.menuAudioDir.trimmed().isEmpty()) {
+        arguments << QStringLiteral("--menu-audio") << resolveRepoPath(m_profile.menuAudioDir);
+    }
+    if (m_profile.vcCandidate) {
+        arguments << QStringLiteral("--vc-candidate");
+    }
+    runCommand(python, arguments, QStringLiteral("Standalone package"), [this]() { finishPackaging(); });
 }
 
 void BuildController::beginEnvironment()
@@ -521,35 +615,47 @@ void BuildController::beginPackage()
     }
     MesonDriver driver(m_repoRoot, m_options.mesonProgram);
     const ProcessCommand command = driver.packageCommand(m_profile);
-    runCommand(command.program, command.arguments, QStringLiteral("Package artifacts"), [this]() {
-        MesonDriver packageDriver(m_repoRoot, m_options.mesonProgram);
-        const QStringList expected = packageDriver.expectedMesonArtifacts(m_profile);
-        m_result.packaged.clear();
-        m_packagedArtifacts.clear();
-        for (const QString& path : expected) {
-            const QFileInfo info(path);
-            if (!info.exists() || !info.isFile() || info.size() <= 0) {
-                const QString message = QStringLiteral("Packaging completed but expected artifact is missing or empty: %1")
-                                            .arg(path);
-                finishFailure(message, message);
-                return;
-            }
-            const QString cleanPath = QDir::cleanPath(info.absoluteFilePath());
-            const QString kind = cleanPath.endsWith(QStringLiteral(".cia"), Qt::CaseInsensitive)
-                ? QStringLiteral("cia")
-                : QStringLiteral("3dsx");
-            m_result.packaged.append(PackagedFile{kind, cleanPath});
-            const QString fileName = ArtifactExporter::suggestedFileName(m_profile, kind);
-            m_packagedArtifacts.append(PackagedArtifact{kind, cleanPath, fileName});
-            appendLog(QStringLiteral("  packaged %1: %2").arg(kind, cleanPath));
-        }
-        if (m_packagedArtifacts.isEmpty()) {
-            const QString message = QStringLiteral("Packaging produced no artifacts.");
+    runCommand(command.program, command.arguments, QStringLiteral("Package artifacts"),
+               [this]() { finishPackaging(); });
+}
+
+void BuildController::finishPackaging()
+{
+    const QString stem = m_profile.mode == PackageMode::StarfallRuntime
+        ? QStringLiteral("runtime")
+        : QStringLiteral("game");
+    QStringList expected;
+    if (m_profile.buildCia) {
+        expected << QDir(m_buildDir).filePath(QStringLiteral("p8vc-%1.cia").arg(stem));
+    }
+    if (m_profile.build3dsx) {
+        expected << QDir(m_buildDir).filePath(QStringLiteral("p8vc-%1.3dsx").arg(stem));
+    }
+    m_result.packaged.clear();
+    m_packagedArtifacts.clear();
+    for (const QString& path : expected) {
+        const QFileInfo info(path);
+        if (!info.exists() || !info.isFile() || info.size() <= 0) {
+            const QString message = QStringLiteral("Packaging completed but expected artifact is missing or empty: %1")
+                                        .arg(path);
             finishFailure(message, message);
             return;
         }
-        beginExport();
-    });
+        const QString cleanPath = QDir::cleanPath(info.absoluteFilePath());
+        const QString kind = cleanPath.endsWith(QStringLiteral(".cia"), Qt::CaseInsensitive)
+            ? QStringLiteral("cia")
+            : QStringLiteral("3dsx");
+        m_result.packaged.append(PackagedFile{kind, cleanPath});
+        const QString fileName = ArtifactExporter::suggestedFileName(m_profile, kind);
+        m_packagedArtifacts.append(PackagedArtifact{kind, cleanPath, fileName});
+        appendLog(QStringLiteral("  packaged %1: %2").arg(kind, cleanPath));
+    }
+    if (m_packagedArtifacts.isEmpty()) {
+        const QString message = QStringLiteral("Packaging produced no artifacts.");
+        finishFailure(message, message);
+        return;
+    }
+    beginExport();
 }
 
 void BuildController::beginExport()
@@ -720,6 +826,16 @@ void BuildController::handleOutputLine(const QString& rawLine)
             detail = detail.trimmed();
         }
         if (!detail.isEmpty()) {
+            if (m_options.standalone) {
+                if (detail == QLatin1String("standalone.capture-screen")
+                    || detail == QLatin1String("standalone.presentation")) {
+                    if (m_phase != BuildPhase::BuildRuntime) {
+                        setPhase(BuildPhase::BuildRuntime);
+                    }
+                } else if (detail == QLatin1String("standalone.package") && m_phase != BuildPhase::Package) {
+                    setPhase(BuildPhase::Package);
+                }
+            }
             emit phaseProgress(detail);
             emit progressText(detail);
         }
@@ -805,8 +921,10 @@ void BuildController::handleProcessError(QProcess::ProcessError error)
         finishCanceled();
         return;
     }
-    const QString summary = QStringLiteral("Could not start %1: %2")
-                                .arg(program, sanitizeForSummary(errorString));
+    const QString summary = m_options.standalone
+        ? QStringLiteral("Standalone Python could not be started: %1. Check the application's bundled Python environment. (%2)")
+              .arg(program, sanitizeForSummary(errorString))
+        : QStringLiteral("Could not start %1: %2").arg(program, sanitizeForSummary(errorString));
     finishFailure(summary, raw);
 }
 
@@ -985,6 +1103,9 @@ QString BuildController::summarizeFailure(BuildPhase phase,
 
     if (hasAny({"pillow", "no module named 'pil'", "no module named \"pil\""})
         && hasAny({"not found", "no module", "command not found", "failed", "missing"})) {
+        if (m_options.standalone) {
+            return QStringLiteral("The standalone Python environment is incomplete: Pillow is missing. Reinstall the application bundle.");
+        }
         return QStringLiteral("Missing devkitPro Python dependency (Pillow). Install Pillow in the devkitpro container.");
     }
 

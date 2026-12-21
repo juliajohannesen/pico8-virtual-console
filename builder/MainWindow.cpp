@@ -166,11 +166,16 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
     connect(m_timer, &QTimer::timeout, this, &MainWindow::updateElapsed);
 
     writeLog(QStringLiteral("Project: %1").arg(m_repoRoot));
-    for (const QString& program : { QStringLiteral("meson"), QStringLiteral("ninja"), QStringLiteral("toolbox") }) {
-        const QString path = QStandardPaths::findExecutable(program);
-        writeLog(QStringLiteral("%1: %2").arg(program, path.isEmpty()
-                                                           ? QStringLiteral("not found in PATH")
-                                                           : path));
+    if (m_controller->options().standalone) {
+        writeLog(QStringLiteral("Build engine: standalone (prebuilt runtime; no Meson or Toolbx required)"));
+    } else {
+        writeLog(QStringLiteral("Build engine: maintainer Meson/Toolbx pipeline"));
+        for (const QString& program : { QStringLiteral("meson"), QStringLiteral("ninja"), QStringLiteral("toolbox") }) {
+            const QString path = QStandardPaths::findExecutable(program);
+            writeLog(QStringLiteral("%1: %2").arg(program, path.isEmpty()
+                                                               ? QStringLiteral("not found in PATH")
+                                                               : path));
+        }
     }
 
     setRunning(false);
@@ -648,7 +653,7 @@ void MainWindow::handleFinished(const BuildResult& result)
         for (const ExportedArtifact& artifact : result.artifacts) {
             names.append(QFileInfo(artifact.outputPath).fileName());
         }
-        writeLog(QStringLiteral("Meson build folder: %1").arg(result.buildDirectory));
+        writeLog(QStringLiteral("Build folder: %1").arg(result.buildDirectory));
         writeLog(QStringLiteral("Output folder: %1").arg(result.outputDirectory));
         for (const ExportedArtifact& artifact : result.artifacts) {
             writeLog(QStringLiteral("  %1 (%2 bytes)")

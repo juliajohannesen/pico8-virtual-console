@@ -277,9 +277,8 @@ void TestUi::initialFormAndPrototypeBehaviors()
     QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("Ready"));
     QCOMPARE(window.findChild<QLabel*>(QStringLiteral("elapsedLabel"))->text(), QStringLiteral("Elapsed  00:00"));
     QVERIFY(logOf(window).contains(QStringLiteral("Project: %1").arg(repoRoot)));
-    QVERIFY(logOf(window).contains(QStringLiteral("meson: ")));
-    QVERIFY(logOf(window).contains(QStringLiteral("ninja: ")));
-    QVERIFY(logOf(window).contains(QStringLiteral("toolbox: ")));
+    QVERIFY(logOf(window).contains(QStringLiteral("Build engine: standalone")));
+    QVERIFY(logOf(window).contains(QStringLiteral("no Meson or Toolbx required")));
 
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("openCartAction"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+O")));
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("buildAction"))->shortcut(), QKeySequence(Qt::Key_F5));
@@ -349,6 +348,7 @@ void TestUi::customAssetsBuildAndExportIntegration()
     args.cart = QStringLiteral("carts/demo.p8");
     args.buildDir = QStringLiteral("build/demo dir");
     args.format = QStringLiteral("both");
+    args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
     args.buildOptions.runEnvironmentPreflight = false;
     MainWindow window(args);
@@ -443,6 +443,7 @@ void TestUi::overwritePromptRetriesExportWithoutRebuilding()
     args.cart = QStringLiteral("carts/demo.p8");
     args.buildDir = QStringLiteral("build/overwrite");
     args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
     args.buildOptions.runEnvironmentPreflight = false;
     MainWindow window(args);
@@ -508,6 +509,7 @@ void TestUi::cancellationAndRetryAfterCancel()
     args.cart = QStringLiteral("carts/slow.p8");
     args.buildDir = QStringLiteral("build/cancel");
     args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
     args.buildOptions.runEnvironmentPreflight = false;
     args.buildOptions.cancelGraceMs = 300;
@@ -558,6 +560,7 @@ void TestUi::controllerValidationFailureIsReportedInUi()
     args.cart = QStringLiteral("carts/invalid.p8");
     args.buildDir = QStringLiteral("build/invalid");
     args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
     args.buildOptions.runEnvironmentPreflight = false;
     MainWindow window(args);
@@ -608,6 +611,7 @@ exit 0
     args.cart = QStringLiteral("carts/preflight.p8");
     args.buildDir = QStringLiteral("build/preflight");
     args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
     args.buildOptions.toolboxProgram = fakeToolbox;
     args.buildOptions.runEnvironmentPreflight = true;

@@ -789,40 +789,14 @@ void TestModels::customIconAndDirectoryValidation()
     QVERIFY(!InputValidator::validateBuildDirectory(repo, QStringLiteral("fresh-build")).hasErrors());
     QVERIFY(InputValidator::validateBuildDirectory(repo, QStringLiteral("out-file")).hasErrors());
     QDir().mkpath(repo + QStringLiteral("/not-a-build"));
-    QVERIFY(InputValidator::validateBuildDirectory(repo, QStringLiteral("not-a-build")).hasErrors());
+    QVERIFY(!InputValidator::validateBuildDirectory(repo, QStringLiteral("not-a-build")).hasErrors());
 
+    // Standalone working directories do not need Meson metadata. The legacy
+    // controller performs its own ownership check before reconfiguring one.
     const QString validBuild = repo + QStringLiteral("/build/valid-build");
     writeFakeMesonTree(validBuild, repo, QStringLiteral("pico8-virtual-console"), true);
     QVERIFY(!InputValidator::validateBuildDirectory(repo, QStringLiteral("build/valid-build")).hasErrors());
-
-    const QString fallbackBuild = repo + QStringLiteral("/build/fallback-build");
-    writeFakeMesonTree(fallbackBuild, repo, QStringLiteral("pico8-virtual-console"), false);
-    QVERIFY(!InputValidator::validateBuildDirectory(repo, QStringLiteral("build/fallback-build")).hasErrors());
-
-    const QString wrongProject = repo + QStringLiteral("/build/wrong-project");
-    writeFakeMesonTree(wrongProject, repo, QStringLiteral("something-else"));
-    {
-        const ValidationResult result = InputValidator::validateBuildDirectory(repo, QStringLiteral("build/wrong-project"));
-        QVERIFY(result.hasErrors());
-        QVERIFY(hasFieldMessage(result, QStringLiteral("buildDir")));
-        QVERIFY(result.errors().join(QLatin1Char(' ')).contains(QStringLiteral("pico8-virtual-console")));
-    }
-
-    const QString wrongSource = repo + QStringLiteral("/build/wrong-source");
-    writeFakeMesonTree(wrongSource, repo, QStringLiteral("pico8-virtual-console"), true,
-                       QStringLiteral("/somewhere/else/source"));
-    {
-        const ValidationResult result = InputValidator::validateBuildDirectory(repo, QStringLiteral("build/wrong-source"));
-        QVERIFY(result.hasErrors());
-        QVERIFY(result.errors().join(QLatin1Char(' ')).contains(QStringLiteral("different source tree")));
-    }
-
-    writeBytes(repo + QStringLiteral("/build/bad-json/build.ninja"), QByteArray("x"));
-    writeBytes(repo + QStringLiteral("/build/bad-json/meson-info/intro-projectinfo.json"), QByteArray("{bad"));
-    QVERIFY(InputValidator::validateBuildDirectory(repo, QStringLiteral("build/bad-json")).hasErrors());
-
-    writeBytes(repo + QStringLiteral("/build/no-intro/build.ninja"), QByteArray("x"));
-    QVERIFY(InputValidator::validateBuildDirectory(repo, QStringLiteral("build/no-intro")).hasErrors());
+    QVERIFY(!InputValidator::validateBuildDirectory(repo, QStringLiteral("build/unrelated-project")).hasErrors());
 
     // Full profile validation.
     InputValidator validator(repo);
@@ -857,7 +831,7 @@ void TestModels::customIconAndDirectoryValidation()
         broken.productCode = QStringLiteral("X");
         broken.uniqueId = QStringLiteral("nope");
         broken.outputDir.clear();
-        broken.buildDir = QStringLiteral("not-a-build");
+        broken.buildDir = QStringLiteral("out-file");
         broken.menuIconsDir = QStringLiteral("assets/missing-icons");
         broken.menuAudioDir = QStringLiteral("assets/missing-audio");
         const ValidationResult result = validator.validate(broken);

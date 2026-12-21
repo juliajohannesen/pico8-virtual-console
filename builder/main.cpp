@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFileInfo>
 #include <QStyleFactory>
 #include <QTimer>
 
@@ -34,7 +35,7 @@ int main(int argc, char** argv)
                                         QStringLiteral("path"),
                                         QStringLiteral("carts/starfall.p8")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("build-dir"),
-                                        QStringLiteral("Meson build directory"),
+                                        QStringLiteral("Build working directory"),
                                         QStringLiteral("path"),
                                         QStringLiteral("build/rom")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("format"),
@@ -53,6 +54,8 @@ int main(int argc, char** argv)
                                         QStringLiteral("Run the form once, print the log and exit")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("overwrite"),
                                         QStringLiteral("Overwrite existing exported packages in batch mode")));
+    parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("meson-build"),
+                                        QStringLiteral("Maintainer mode: rebuild the runtime with Meson and Toolbx")));
     parser.process(app);
 
     const QString format = parser.value(QStringLiteral("format"));
@@ -67,10 +70,12 @@ int main(int argc, char** argv)
     }
 
     p8vc::BuilderArgs args;
-#ifdef P8VC_REPO_ROOT
-    args.repoRoot = QStringLiteral(P8VC_REPO_ROOT);
-#else
     args.repoRoot = QDir::currentPath();
+#ifdef P8VC_REPO_ROOT
+    const QString sourceRoot = QStringLiteral(P8VC_REPO_ROOT);
+    if (QFileInfo(QDir(sourceRoot).filePath(QStringLiteral("builder/standalone/build.py"))).isFile()) {
+        args.repoRoot = sourceRoot;
+    }
 #endif
     args.cart = parser.value(QStringLiteral("cart"));
     args.buildDir = parser.value(QStringLiteral("build-dir"));
@@ -80,6 +85,7 @@ int main(int argc, char** argv)
     args.vcBanner = parser.isSet(QStringLiteral("vc-banner"));
     args.batch = parser.isSet(QStringLiteral("build"));
     args.buildOptions.overwriteExisting = parser.isSet(QStringLiteral("overwrite"));
+    args.buildOptions.standalone = !parser.isSet(QStringLiteral("meson-build"));
 
     p8vc::MainWindow window(args);
     window.show();

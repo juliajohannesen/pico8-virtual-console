@@ -59,7 +59,9 @@ struct BuildResult {
 
 struct BuildOptions {
     bool overwriteExisting = false;
+    bool standalone = true;
     bool runEnvironmentPreflight = true;
+    QString standaloneDriver;
     QString mesonProgram = QStringLiteral("meson");
     QString toolboxProgram = QStringLiteral("toolbox");
     QString pythonProgram = QStringLiteral("python3");
@@ -104,6 +106,8 @@ Q_SIGNALS:
 
 private:
     void beginValidate();
+    void beginStandalone();
+    void finishPackaging();
     void beginEnvironment();
     void finishEnvironment(const EnvironmentReport& report);
     void beginConfigure();

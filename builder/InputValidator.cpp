@@ -4,9 +4,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonParseError>
 #include <QRegularExpression>
 
 namespace p8vc {
@@ -27,45 +24,6 @@ QString resolveAgainst(const QString& root, const QString& path)
     if (QDir::isAbsolutePath(path))
         return QDir::cleanPath(path);
     return QDir::cleanPath(QDir(root).filePath(path));
-}
-
-bool samePathOrSourceTree(const QString& left, const QString& right)
-{
-    const auto normalized = [](const QString& path) {
-        QString clean = QDir::isAbsolutePath(path)
-                            ? QDir::cleanPath(path)
-                            : QDir::cleanPath(QDir::current().absoluteFilePath(path));
-        const QString canonical = QFileInfo(path).canonicalFilePath();
-        if (!canonical.isEmpty())
-            clean = QDir::cleanPath(canonical);
-        return clean;
-    };
-    return normalized(left) == normalized(right);
-}
-
-QString unescapeNinjaPath(const QString& escaped)
-{
-    QString out;
-    out.reserve(escaped.size());
-    for (int i = 0; i < escaped.size(); ++i) {
-        const QChar c = escaped.at(i);
-        if (c == QLatin1Char('$') && i + 1 < escaped.size()) {
-            const QChar next = escaped.at(++i);
-            if (next == QLatin1Char('$'))
-                out.append(QLatin1Char('$'));
-            else if (next == QLatin1Char(' '))
-                out.append(QLatin1Char(' '));
-            else if (next == QLatin1Char(':'))
-                out.append(QLatin1Char(':'));
-            else {
-                out.append(QLatin1Char('$'));
-                out.append(next);
-            }
-        } else {
-            out.append(c);
-        }
-    }
-    return out;
 }
 
 void validateWritableDirectoryPath(const QString& resolved,
@@ -669,98 +627,9 @@ ValidationResult InputValidator::validateBuildDirectory(const QString& repoRoot,
     if (buildDir.trimmed().isEmpty())
         return result;
 
-    const QString root = normalizeRoot(repoRoot);
-    const QString resolved = resolveAgainst(root, buildDir);
-    const QFileInfo info(resolved);
-    if (!info.exists()) {
-        validateWritableDirectoryPath(resolved, buildDir, QStringLiteral("buildDir"),
-                                      QStringLiteral("Build directory"), result);
-        return result;
-    }
-    if (!info.isDir()) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Build path is a file, not a directory: %1").arg(buildDir));
-        return result;
-    }
-
-    const QString buildNinjaPath = QDir(resolved).filePath(QStringLiteral("build.ninja"));
-    const QFileInfo ninjaInfo(buildNinjaPath);
-    if (!ninjaInfo.exists() || !ninjaInfo.isFile() || !ninjaInfo.isReadable()) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Existing build directory is not a Meson build tree (missing build.ninja): %1")
-                       .arg(buildDir));
-        return result;
-    }
-
-    const QString projectInfoPath = QDir(resolved).filePath(QStringLiteral("meson-info/intro-projectinfo.json"));
-    QFile projectFile(projectInfoPath);
-    if (!projectFile.exists() || !projectFile.open(QIODevice::ReadOnly)) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Existing build directory is missing Meson introspection data (meson-info/intro-projectinfo.json): %1")
-                       .arg(buildDir));
-        return result;
-    }
-    const QByteArray projectBytes = projectFile.readAll();
-    projectFile.close();
-    QJsonParseError parseError;
-    const QJsonDocument projectDoc = QJsonDocument::fromJson(projectBytes, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !projectDoc.isObject()) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Could not read Meson project info for build directory %1.").arg(buildDir));
-        return result;
-    }
-    const QString descriptiveName = projectDoc.object().value(QStringLiteral("descriptive_name")).toString();
-    if (descriptiveName != QLatin1String("pico8-virtual-console")) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Build directory belongs to a different Meson project (%1), expected pico8-virtual-console.")
-                       .arg(descriptiveName.isEmpty() ? QStringLiteral("unknown") : descriptiveName));
-        return result;
-    }
-
-    bool sourceRootKnown = false;
-    QString sourceRoot;
-    const QString mesonInfoPath = QDir(resolved).filePath(QStringLiteral("meson-info/meson-info.json"));
-    QFile mesonInfoFile(mesonInfoPath);
-    if (mesonInfoFile.exists() && mesonInfoFile.open(QIODevice::ReadOnly)) {
-        const QJsonDocument infoDoc = QJsonDocument::fromJson(mesonInfoFile.readAll());
-        mesonInfoFile.close();
-        if (infoDoc.isObject()) {
-            const QString source = infoDoc.object()
-                                       .value(QStringLiteral("directories"))
-                                       .toObject()
-                                       .value(QStringLiteral("source"))
-                                       .toString();
-            if (!source.isEmpty()) {
-                sourceRoot = source;
-                sourceRootKnown = true;
-            }
-        }
-    }
-    if (!sourceRootKnown) {
-        QFile ninjaFile(buildNinjaPath);
-        if (ninjaFile.open(QIODevice::ReadOnly)) {
-            const QString ninjaText = QString::fromUtf8(ninjaFile.readAll());
-            ninjaFile.close();
-            const QRegularExpression regenerate(
-                QStringLiteral("--internal\\s+regenerate\\s+(.+?)\\s+\\."));
-            const QRegularExpressionMatch match = regenerate.match(ninjaText);
-            if (match.hasMatch()) {
-                sourceRoot = unescapeNinjaPath(match.captured(1).trimmed());
-                sourceRootKnown = !sourceRoot.isEmpty();
-            }
-        }
-    }
-    if (!sourceRootKnown) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Could not determine the source tree for existing build directory: %1")
-                       .arg(buildDir));
-        return result;
-    }
-    if (!samePathOrSourceTree(sourceRoot, root)) {
-        result.add(QStringLiteral("buildDir"), CheckSeverity::Error,
-                   QStringLiteral("Build directory was configured from a different source tree (%1), expected %2.")
-                       .arg(sourceRoot, root));
-    }
+    const QString resolved = resolveAgainst(normalizeRoot(repoRoot), buildDir);
+    validateWritableDirectoryPath(resolved, buildDir, QStringLiteral("buildDir"),
+                                  QStringLiteral("Build directory"), result);
     return result;
 }
 
