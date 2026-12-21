@@ -52,7 +52,7 @@ end
 input.step({})
 assert(byte(input,1)==0 and byte(input,2)==0)
 
-local file = assert(io.open("carts/starfall.p8"))
+local file = assert(io.open(arg[1]))
 local game = loadcart(file:read("*a"),"starfall.p8")
 file:close()
 for i=1,105 do game.step({}) end

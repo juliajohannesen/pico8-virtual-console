@@ -7,28 +7,48 @@ save data.
 
 ## Play Starfall
 
-After the Meson setup below, run `meson compile -C build/meson runtime`.
-Install `build/meson/p8vc-runtime.cia` as **P8VC Starfall**. Its test title
-ID is `000400000F8C7200`, distinct from the counter demo. Check for a
-conflicting title before installation.
+After the Meson setup below, run `meson compile -C build/meson`. Copy
+**only** `build/meson/p8vc-runtime.3dsx` via FTPD to
+`sdmc:/3ds/p8vc-runtime/p8vc-runtime.3dsx` and launch **P8VC Starfall**
+from the Homebrew Launcher. The icon, Lua runtime and translated cartridge
+are embedded. For each test, exit the game, overwrite the same file and
+relaunch it. The separate `lovepotion.3dsx` is the bare engine.
 
 Catch eight stars. Move left and right with the D-pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
 
-The runtime loads `carts/starfall.p8` from RomFS. It accepts Lua 5.1 source
-in `__lua__`, decodes `__gfx__`, ignores `__label__` and rejects other
+The self-contained Starfall 3DSX and both CIAs have been tested on physical
+3DS hardware and in Azahar. To build Starfall as a CIA explicitly,
+run `meson compile -C build/meson runtime-cia`. Check for a conflicting
+title ID (`000400000F8C7200`) before installing.
+
+## Cartridge transpiler
+
+Meson translates `carts/starfall.p8` into `build/meson/starfall.p8` before
+packaging. Run `meson compile -C build/meson transpile` for just this step.
+To translate another text cart independently, use separate input and output
+paths with `python3 compiler/p8.py input.p8 output.p8`.
+
+The first pass supports compound assignments (including indexed targets),
+`!=`, binary integers, floor division (`\`), byte reads (`@addr`), `//` comments
+and single-line `if (condition) statement` and `while (condition) statement`.
+The compiler preserves line numbers and copies other cart sections unchanged.
+Bitwise operators, fixed-point arithmetic, `?` print shorthand and
+`#include` are still unsupported.
+
+The runtime decodes `__gfx__`, ignores `__label__` and rejects other data
 sections. It implements a subset of drawing, sprite, memory, timing and
 input functions. Each cart has a private environment. Only use trusted
 carts since there are no CPU or memory limits.
 
-The counter demo has run on physical hardware. Starfall has been tested
-in Azahar. With Lua 5.1 or LuaJIT present at Meson setup, run
-`meson test -C build/meson --print-errorlogs` for host runtime tests.
+Run `meson test -C build/meson --print-errorlogs` for compiler tests.
+Install Lua 5.1 or LuaJIT before setup to also execute translated code and
+play through Starfall in the host tests.
 
 ## Roadmap
 
-1. Add PICO-8 Lua dialect translation and cartridge section support.
+1. Expand PICO-8 Lua dialect translation and cartridge section support.
 2. Extend graphics, memory mapping, math and input compatibility.
 3. Add audio and persistent cart data.
 4. Package games with a command-line builder, then add a cross-platform Qt GUI.
@@ -49,12 +69,12 @@ toolbox run --container devkitpro sudo pacman -S --needed \
   3ds-libpng 3ds-zlib 3ds-libogg
 ```
 
-Install Meson 0.60 or newer and Ninja on the host. From the repository
-root, configure once and build the `lovepotion` target:
+Install Python 3.8+, Meson 0.60 or newer and Ninja on the host. From the repository
+root, configure once and build the test 3DSX:
 
 ```sh
 meson setup build/meson
-meson compile -C build/meson lovepotion
+meson compile -C build/meson
 ```
 
 Meson runs the 3DS build in the `devkitpro` toolbox. The first build fetches
@@ -62,14 +82,13 @@ pinned LÖVE Potion and lua-https commits, then uses upstream CMake to
 cross-compile the runtime. The sources and intermediate files stay in the
 target's private build directory.
 
-The target publishes three files:
+The underlying `lovepotion` target publishes three files:
 
 - `build/meson/lovepotion.elf` is the linked ARM executable.
 - `build/meson/lovepotion.3dsx` targets the Homebrew Launcher.
 - `build/meson/lovepotion-assets.tar` contains the runtime RomFS and icon.
 
-For subsequent builds, run `meson compile -C build/meson`. LÖVE Potion is
-the default target. To refetch the sources and rebuild from scratch, run
+For subsequent builds, run `meson compile -C build/meson`. To refetch the sources and rebuild from scratch, run
 `meson setup --wipe build/meson` before compiling.
 
 ## Build and test the counter CIA

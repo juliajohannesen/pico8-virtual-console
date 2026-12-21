@@ -4,15 +4,15 @@
  {
 +#if defined(__3DS__)
 +    // boot.lua mounts this path as the fused game source.
-+    if (!envIsHomebrew())
++    if (!envIsHomebrew() || access("romfs:/game/main.lua", F_OK) == 0)
 +        return "romfs:/game";
 +#endif
  #if defined(__EMULATION__)
 @@ -307,2 +312,10 @@
          {
 +#if defined(__3DS__)
-+            // The mounted game is read-only. Keep installed-title saves on SD.
-+            if (!envIsHomebrew())
++            // The mounted game is read-only. Keep embedded game saves on SD.
++            if (this->executablePath == "romfs:/game")
 +            {
 +                this->fullPaths[path] = "sdmc:/3ds/p8vc";
 +                break;

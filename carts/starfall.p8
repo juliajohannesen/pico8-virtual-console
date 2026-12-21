@@ -7,19 +7,19 @@ function _init()
 end
 
 function _update()
- if btnp(4) then _init() end
- frame=frame+1
+ if (btnp(4)) _init()
+ frame+=1
  if score==8 then return end
- local speed=2
- if btn(5) then speed=4 end
+ local speed=0b10
+ if (btn(5)) speed*=2
  if btn(0) then x=max(0,x-speed) end
  if btn(1) then x=min(120,x+speed) end
- y=y+1+score/6
+ y+=1+score/6
  if y>=103 and y<115 and abs(x-target)<8 then
-  score=score+1
+  score+=1
   y=0
  end
- if y>=120 then y=0 end
+ if (y>=120) y=0
  if y==0 then target=4+(frame*37)%111 end
 end
 
@@ -32,7 +32,7 @@ function _draw()
   rectfill(13+i*13,5,21+i*13,7,i<score and 10 or 13)
  end
  if score==8 then
-  for i=0,7 do spr(1,14+i*13,55+(i+flr(frame/6))%2*5) end
+  for i=0,7 do spr(1,14+i*13,55+(i+frame\6)%2*5) end
  else
   spr(1,target,y)
  end
