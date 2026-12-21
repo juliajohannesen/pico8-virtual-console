@@ -1,4 +1,4 @@
-project('pico8-virtual-console', meson_version: '>=0.60')
+project('pico8-virtual-console', 'cpp', meson_version: '>=0.60')
 
 # Let upstream CMake handle cross-compilation. Meson owns the artifacts
 # that downstream targets (such as CIA packaging) will consume.
@@ -151,3 +151,28 @@ if has_cpp and lua.found()
     args: [files('tests/conformance/suite.py'), '--smoke', '--renderer', audio_renderer,
            '--lua', lua.full_path()])
 endif
+
+# Both frontends run the same interpreter API and cartridge implementation.
+core = files('source/core/Scheduler.hpp', 'source/core/Machine.cpp', 'source/core/Machine.hpp')
+embedded_lua = dependency('lua5.1', native: true, required: false)
+if not embedded_lua.found()
+  embedded_lua = subproject('lua51').get_variable('lua_dep')
+endif
+host = executable('native-host', core, 'platform/host/main.cpp',
+    include_directories: include_directories('source', 'runtime'),
+    dependencies: embedded_lua, native: true, build_by_default: false,
+    override_options: ['cpp_std=c++17', 'optimization=2'])
+native = custom_target('native',
+    input: files('aux/ctr/CMakeLists.txt', 'aux/ctr/icon.py',
+                 'platform/ctr/main.cpp', 'platform/ctr/Display.cpp', 'platform/ctr/Display.hpp',
+                 'runtime/audio/mixer.hpp', 'runtime/audio/ndsp.hpp') + core,
+    output: ['p8vc.elf', 'p8vc-assets.tar'],
+    command: [find_program('aux/ctr/build.sh'), '@PRIVATE_DIR@', '@OUTPUT0@', '@OUTPUT1@', '@INPUT@'],
+    console: true)
+native_runtime = ['runtime/diagnostics.lua', 'runtime/pico.lua', 'runtime/stdlib.lua',
+    'runtime/bits.lua', 'runtime/text.lua', 'runtime/cartridge.lua', 'runtime/memory.lua',
+    'runtime/graphics.lua']
+custom_target('native-game', input: native_runtime + [selected_cart],
+    output: 'p8vc-native.3dsx',
+    command: [find_program('aux/3dsx/build.sh'), native[0], native[1], '@OUTPUT@', 'P8VC Native', '@INPUT@'],
+    console: true)

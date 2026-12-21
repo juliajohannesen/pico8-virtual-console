@@ -14,3 +14,7 @@ CMakeUserPresets.json
 
 # Local Qt Creator settings
 *.user
+
+/subprojects/packagecache/
+/subprojects/lua-5.1.5/
+/subprojects/.wraplock
