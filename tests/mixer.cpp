@@ -121,7 +121,34 @@ static void checkPhaserContinuity() {
     assert(v.phase==(1307*tick%65536)/65536.0f && v.detuned==0);
 }
 
+// Measure phase rather than individual samples during the tick crossfade.
+static void checkBends() {
+    Mixer m;
+    auto s=m.ram.data()+256;
+    s[65]=4;
+    s[0]=21; s[1]=14 | (1<<4);
+    s[2]=45; s[3]=14 | (1<<4);
+    s[4]=45; s[5]=14 | (3<<4);
+    m.sfx(0,0);
+    auto checkTick = [&](int increment) {
+        float start=m.voices[0].phase;
+        render(m,tick);
+        float cycles=start+tick*increment/65536.0f;
+        assert(m.voices[0].phase==cycles-std::floor(cycles));
+    };
+    checkTick(777); // initial slide starts at key 24
+    render(m,3*tick);
+    // Equal semitone intervals from key 21 to 45.
+    for (int step : {653,924,1307,1848}) checkTick(step);
+    // Equal frequency intervals down from key 45.
+    for (int step : {2615,1961,1307,653}) checkTick(step);
+    s[65]=1;
+    m.sfx(0,0,2);
+    checkTick(2615); // no second tick to lower the pitch
+}
+
 int main(int argc,char** argv) {
+    checkBends();
     checkPhaserContinuity();
     checkNoise(0,0.40,0.978);
     checkNoise(33,0.49,0.845);

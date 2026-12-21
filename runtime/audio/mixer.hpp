@@ -12,6 +12,11 @@ struct Voice {
     int sound = -1, note = 0, elapsed = 0, remaining = -1;
     bool music = false, released = false;
     float phase = 0, detuned = 0, noise = 0;
+    struct Tail {
+        float phase = 0, detuned = 0, step = 0, volume = 0;
+        int instrument = 0;
+        bool bend = false;
+    } tail;
 
     // Adjacent music patterns share the channel's oscillators even if
     // the preceding SFX ended on exactly the pattern boundary.
@@ -155,22 +160,48 @@ class Mixer {
             pitch = s[selected*2]&63;
         }
         float step = steps[pitch], volume = float((hi>>1)&7)/7;
-        float t = float(v.elapsed)/size;
-        if (effect==1 && index>0) {
-            // A slide arrives at the marked note from the previous one.
-            step += (steps[s[index*2-2]&63]-step)*(1-t);
-            volume += (float((s[index*2-1]>>1)&7)/7-volume)*(1-t);
+        // Tracker effects advance in whole ticks, including the initial
+        // tick at the starting pitch. Vibrato has its own continuous clock.
+        float progress = (effect==1 || (effect>=3 && effect<=5))
+            ? float(v.elapsed/tick)/std::max(1,int(s[65])) : 0;
+        if (effect==1) {
+            // First-row slides start at key 24 with the target volume.
+            int from = index ? s[index*2-2]&63 : 24;
+            float startVolume = index ? float((s[index*2-1]>>1)&7)/7 : volume;
+            float key = from+(pitch-from)*progress;
+            int lower = int(key);
+            step = steps[lower]+(steps[std::min(63,lower+1)]-steps[lower])*(key-lower);
+            step = std::floor(step*65536)/65536;
+            volume = startVolume+(volume-startVolume)*progress;
         } else if (effect==2) {
             float cycle = v.elapsed*(7.5f/rate)+0.25f;
             step *= 1+0.015f*triangle(cycle-std::floor(cycle));
-        } else if (effect==3) step *= 1-t;
-        else if (effect==4) volume *= t;
-        else if (effect==5) volume *= 1-t;
+        } else if (effect==3) {
+            step = std::floor(step*65536*(1-progress))/65536;
+        } else if (effect==4) volume *= progress;
+        else if (effect==5) volume *= 1-progress;
+        int instrument = (lo>>6)|((hi&1)<<2);
+        bool bend = effect==1 || effect==3;
+        int offset = v.elapsed%tick;
+        auto& tail = v.tail;
         float value = 0;
-        // A silent row resets only the main oscillator. Slides can still
-        // sound while moving towards a zero-volume destination.
+        // Silent rows reset the main oscillator, except when sliding to zero.
         if ((hi&14)==0 && effect!=1) v.phase = 0;
-        else value = wave(v,(lo>>6)|((hi&1)<<2),step)*volume;
+        else value = wave(v,instrument,step)*volume;
+
+        // PICO-8 briefly overlaps the previous tick with the new pitch.
+        // Continue the old oscillator separately so the new one stays in tune.
+        constexpr int overlap = 64;
+        if (offset<overlap && (bend || tail.bend) && tail.instrument!=6 && instrument!=6) {
+            Voice old;
+            old.phase = tail.phase;
+            old.detuned = tail.detuned;
+            float before = wave(old,tail.instrument,tail.step)*tail.volume;
+            tail.phase = old.phase;
+            tail.detuned = old.detuned;
+            value += (before-value)*(1-float(offset)/overlap);
+        }
+        if (offset==tick-1) tail = {v.phase,v.detuned,step,volume,instrument,bend};
         if (++v.elapsed>=size) {
             v.elapsed = 0;
             ++v.note;

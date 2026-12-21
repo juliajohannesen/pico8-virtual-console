@@ -52,6 +52,15 @@ def probes():
             cases.append((label, speed, position+effect*4*speed*TICK, 4*speed*TICK))
             notes.extend((p, 0, 6, effect) for p in (21, 33, 28, 37))
         pattern(speed, notes)
+    # Separate steep bends from the vibrato in the general effects sweep.
+    for speed in (1, 9):
+        notes = [(45, 0, 5, 1), (21, 0, 7, 1), (45, 0, 2, 1), (33, 0, 0, 1),
+                 (21, 0, 0, 0), (45, 0, 7, 1), (21, 0, 7, 1), (0, 0, 0, 0)]
+        cases.append(('slide-wide', speed, position, 8*speed*TICK))
+        cases.append(('drop-wide', speed, position+8*speed*TICK, 8*speed*TICK))
+        for pitch in (45, 60, 33, 12):
+            notes.extend([(pitch, 0, 7, 3), (0, 0, 0, 0)])
+        pattern(speed, notes+[(0, 0, 0, 0)]*16)
     # Cross the speed cutoff with independent changes in volume and instrument.
     for speed in (8, 9):
         notes = []
@@ -184,10 +193,12 @@ LIMITS = {
     'noise': (.99, .96, 1.5),
     'phaser': (.995, .99, .3),
     'phaser-beat': (.995, .99, .3),
-    'slide': (.91, .88, .5),
-    'drop': (.93, .91, .5),
-    'fade-in': (.98, .97, 1.5),
-    'fade-out': (.98, .97, 1.5),
+    'slide': (.995, .99, .2),
+    'slide-wide': (.995, .99, .2),
+    'drop-wide': (.995, .99, .2),
+    'drop': (.985, .98, .4),
+    'fade-in': (.98, .97, .5),
+    'fade-out': (.98, .97, .5),
     'fast-arp-mixed': (.96, .95, .8),
     'slow-arp-mixed': (.96, .95, .8),
 }

@@ -85,7 +85,8 @@ default, including `reference.wav`, `mixer.wav` and `report.json`.
 The suite sweeps all 64 pitches for each built-in waveform, checks all
 eight volume levels, exercises the eight effect settings at speeds 6 and
 16, tests arpeggios with changing instruments and volumes at speeds 8
-and 9, and plays a four-channel chord. A held phaser note after a rest
+and 9, and plays a four-channel chord. Separate probes at speeds 1 and
+9 cover wide slides, slides into silence and isolated pitch drops. A held phaser note after a rest
 checks the beat envelope across a pattern boundary in 48 short windows.
 Silence and sync are checked directly.
 For the other cases, the report records the waveform pitch, volume or
@@ -96,7 +97,7 @@ over time and compare RMS amplitudes across seven frequency bands. This
 measures spectral balance independently of the random sample sequence.
 Positive dB means our mixer is louder. The comparison
 exits nonzero on timing, silence or group threshold failures. Limits track
-the current baseline, including known gaps in slides and drops.
+the current baseline, including small differences in vibrato and transitions.
 This test excludes NDSP, physical speakers and phase-sensitive comparisons.
 
 ## Audio test on 3DS
@@ -124,7 +125,10 @@ It reads the cart's packed song and SFX data, including RAM edits.
 `sfx()` supports offsets, lengths, looping and channel selection.
 `music()` supports pattern flags, channel reservations and fades.
 Pitch increments, waveform levels, organ harmonics, phaser detuning and
-slide direction were checked against isolated PICO-8 0.2.7 recordings.
+pitch bends were checked against isolated PICO-8 0.2.7 recordings.
+Slides interpolate note numbers, while drops reduce frequency linearly.
+Both advance in 183-sample ticks, as do volume fades. Pitched voices
+crossfade briefly at bend transitions.
 Instrument 6 combines filtered noise and broadband noise using a
 pitch-dependent gain curve fitted to reference levels and autocorrelation.
 Waveforms and effects are approximations. Custom instruments, filters
