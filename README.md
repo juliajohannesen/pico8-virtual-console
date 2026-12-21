@@ -45,6 +45,21 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
 - **D-pad** or **Circle Pad** controls direction. Tilting the Circle Pad
   diagonally presses two directions together. **B** and **A** map to O and X.
   **START** exits.
+- Tap the **Touch Screen** to pause gameplay and audio. Choose **Resume Game**
+  to continue or **Reset** to restart after confirmation. Restore points are
+  disabled. **START** exits even while paused.
+- Use **Up/Down** on the D-pad or Circle Pad to select an available action.
+  In the reset dialog use **Left/Right**. Hold **A** to press the selected
+  button and release to activate it. **B** cancels or resumes. Gameplay
+  and cartridge audio stay paused until the 200 ms exit fade finishes.
+- Optional menu sounds use `-Dmenu_audio=directory`. Run
+  `python3 aux/ctr/menu_audio.py input.cia build/menu-audio` with a decrypted
+  CTR-N-TCUE v0 CIA to render the five local audio files. The renderer
+  approximates the bank's envelopes and mixes to 32 kHz mono. The default
+  build needs no CIA and includes no menu sounds.
+- Optional menu artwork can be supplied with `-Dmenu_icons=directory`.
+  The directory must contain LA4 BCLIM files named `icon_resume_00.bclim`
+  (32×32), `icon_reset_00.bclim` and `icon_save_00.bclim` (64×64).
 - **Y** toggles the timing overlay. Compare simulated ticks per second
   with the target rate. Uploads count distinct frames sent to the GPU.
   The display reports mean update, draw, texture upload and GPU frame wait
@@ -260,7 +275,7 @@ relaunch it.
 Catch eight stars. Listen for a chime on each catch and a victory fanfare.
 Move left and right with the D-pad or Circle Pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
-128×128 framebuffer at 240×240. The bottom screen shows the controls.
+128×128 framebuffer at 240×240. The bottom screen shows the touch menu prompt.
 
 ## Cartridge transpiler
 

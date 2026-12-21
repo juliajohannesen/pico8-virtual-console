@@ -4,10 +4,14 @@
 #include <atomic>
 
 namespace p8 {
+enum class Cue { Open, Move, Accept, Back, Dialog, Count };
 class AudioDevice final : public Audio {
     static constexpr int frames=384, buffers=3;
     ndspWaveBuf queue[buffers]{};
     int16_t* samples=nullptr;
+    ndspWaveBuf cues[int(Cue::Count)]{};
+    bool loaded=false;
+    void loadCues();
     int nextBuffer=0;
     bool attempted=false;
     Thread worker=nullptr;
@@ -24,6 +28,8 @@ public:
     void unlock() override { LightLock_Unlock(&mutex); }
     void start() override { if (!attempted) openDevice(); }
     void tick(int) override {}
+    void pause(bool paused);
+    void play(Cue cue);
     bool unavailable() const { return attempted && !samples; }
 };
 }

@@ -1,16 +1,68 @@
 #include "Display.hpp"
+#include <cstdio>
+#include <cstring>
 #include "core/Machine.hpp"
 
 namespace p8 {
+static void fillBackground(C3D_Tex& tex,Menu menu,Focus focus) {
+    auto dst=static_cast<uint32_t*>(tex.data);
+    for (unsigned y=0;y<240;++y) {
+        unsigned row=(y/8)*4096+(y&1)*2+(y&2)*4+(y&4)*8;
+        for (unsigned x=0;x<320;++x) {
+            unsigned offset=row+(x/8)*64+(x&1)+(x&2)*2+(x&4)*4;
+            dst[offset]=skin::pixel(menu,x,y,focus);
+        }
+    }
+    C3D_TexFlush(&tex);
+}
+
 bool Display::init() {
     gpu = C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     if (!gpu) return false;
-    scene = C2D_Init(32);
+    scene = C2D_Init(512);
     if (!scene) return false;
     C2D_Prepare();
     target = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
-    if (!target || !C3D_TexInit(&texture,128,128,GPU_RGBA8)) return false;
+    bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    glyphs = C2D_TextBufNew(512);
+    if (!bottom || !glyphs || !target || !C3D_TexInit(&texture,128,128,GPU_RGBA8)) return false;
     C3D_TexSetFilter(&texture,GPU_NEAREST,GPU_NEAREST);
+    if (!C3D_TexInit(&background,512,256,GPU_RGBA8)) return false;
+    C3D_TexSetFilter(&background,GPU_NEAREST,GPU_NEAREST);
+    if (!C3D_TexInit(&idle,512,256,GPU_RGBA8)) return false;
+    C3D_TexSetFilter(&idle,GPU_NEAREST,GPU_NEAREST);
+    fillBackground(idle,Menu::Play,{});
+    // Prepare the initial menu before the first timed transition.
+    fillBackground(background,Menu::Pause,cachedFocus);
+    cached=Menu::Pause;
+    const char* names[] = {"resume","reset","save"};
+    for (int i=0;i<3;++i) {
+        char path[64];
+        std::snprintf(path,sizeof path,"romfs:/game/icon_%s_00.bclim",names[i]);
+        auto* file = std::fopen(path,"rb");
+        if (!file) continue;
+        unsigned size = i ? 64 : 32;
+        unsigned char pixels[4096], footer[40];
+        if (std::fread(pixels,1,size*size,file)==size*size &&
+            std::fread(footer,1,sizeof footer,file)==sizeof footer &&
+            !std::memcmp(footer,"CLIM",4) && footer[28]==size && footer[30]==size &&
+            footer[32]==2 && C3D_TexInit(&icons[i],size,size,GPU_RGBA8)) {
+            auto dst=static_cast<uint32_t*>(icons[i].data);
+            for (unsigned j=0;j<size*size;++j) {
+                // Row within each 8x8 Morton tile uses bits 1, 3 and 5.
+                unsigned row=(j/(size*8))*8 + ((j>>1)&1) + ((j>>2)&2) + ((j>>3)&4);
+                dst[j]=skin::iconPixel(pixels[j],false,row,size);
+            }
+            C3D_TexFlush(&icons[i]);
+            if (i<2 && C3D_TexInit(&selectedIcons[i],size,size,GPU_RGBA8)) {
+                auto selected=static_cast<uint32_t*>(selectedIcons[i].data);
+                for (unsigned j=0;j<size*size;++j)
+                    selected[j]=skin::iconPixel(pixels[j],true,0,size);
+                C3D_TexFlush(&selectedIcons[i]);
+            }
+        }
+        std::fclose(file);
+    }
     return true;
 }
 
@@ -45,15 +97,89 @@ void Display::upload(Machine& machine) {
     C3D_TexFlush(&texture);
 }
 
-void Display::present() {
+// The bottom framebuffer stays visible between UI changes.
+void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus, float opacity) {
+    C2D_TargetClear(bottom,C2D_Color32(18,35,74,255));
+    C2D_SceneBegin(bottom);
+    if (menu!=Menu::Play && (cached!=menu || cachedFocus!=focus)) {
+        fillBackground(background,menu,focus);
+        cached=menu;
+        cachedFocus=focus;
+    }
+    static const Tex3DS_SubTexture area{320,240,0,1,320.f/512,1-240.f/256};
+    C2D_DrawImageAt({menu==Menu::Play ? &idle : &background,&area},0,0,0);
+    C2D_TextBufClear(glyphs);
+    auto label = [&](const char* message, float y, float scale, float maxWidth, u32 color, float x = 160) {
+        C2D_Text text;
+        C2D_TextParse(&text,glyphs,message);
+        C2D_TextOptimize(&text);
+        float width, height;
+        C2D_TextGetDimensions(&text,scale,scale,&width,&height);
+        float sx = width > maxWidth ? scale*maxWidth/width : scale;
+        C2D_DrawText(&text,C2D_AlignCenter | C2D_WithColor,x,y-height/2,0,sx,scale,color);
+    };
+    const u32 blue = C2D_Color32(129,173,221,255);
+    const u32 white = C2D_Color32(255,255,255,255);
+    const u32 ink = C2D_Color32(31,49,31,255);
+    const u32 muted = C2D_Color32(81,110,81,255);
+    auto buttonLabel=[&](const char* text,float x,float y,float scale,float width,Action action) {
+        const bool active=action!=Action::None && focus.highlighted(action);
+        const float offset=active ? 1.f : -1.f;
+        label(text,y-offset,scale,width,active ? C2D_Color32(50,150,50,255) : white,x);
+        label(text,y+offset,scale,width,active ? C2D_Color32(226,255,226,255) : ink,x);
+    };
+    if (menu==Menu::ConfirmReset) {
+        label("Reset the game?",85,.56f,260,ink);
+        label("Unsaved progress will be lost.",110,.44f,264,ink);
+        buttonLabel("Cancel",91,156,.5f,115,Action::Cancel);
+        buttonLabel("Reset",229,156,.5f,115,Action::Confirm);
+    } else if (menu==Menu::Pause) {
+        static const Tex3DS_SubTexture small{32,32,0,1,1,0}, large{64,64,0,1,1,0};
+        auto iconFor=[&](int i,Action action) {
+            return focus.highlighted(action) && selectedIcons[i].data ? &selectedIcons[i] : &icons[i];
+        };
+        if (icons[0].data) C2D_DrawImageAt({iconFor(0,Action::Resume),&small},11,19,0);
+        if (icons[1].data) C2D_DrawImageAt({iconFor(1,Action::Reset),&large},-1,171,0);
+        if (icons[2].data) C2D_DrawImageAt({&icons[2],&large},-2,85,0);
+        buttonLabel("Resume Game",icons[0].data ? 103 : 86,37,.56f,108,Action::Resume);
+        buttonLabel("Reset",icons[1].data ? 103 : 86,203,.56f,108,Action::Reset);
+        buttonLabel("Create\nRestore Point",icons[2].data ? 102 : 86,120,.55f,110,Action::None);
+        label("Load\nRestore Point",187,.55f,115,muted,244);
+    } else if (stats) {
+        label(stats,103,.41f,300,white);
+        label("Y: Hide stats     START: Exit",202,.39f,300,blue);
+    }
+    if ((menu==Menu::Play && !stats) || opacity<1) {
+        unsigned alpha=255;
+        if (opacity<1) {
+            alpha=unsigned(255*(1-opacity)+.5f);
+            C2D_ImageTint tint;
+            C2D_PlainImageTint(&tint,C2D_Color32(255,255,255,alpha),0);
+            C2D_DrawImageAt({&idle,&area},0,0,0,&tint);
+        }
+        const u32 gray=C2D_Color32(80,80,80,alpha);
+        label("Tap the Touch Screen to go",99,.54f,220,gray);
+        label("to the Virtual Console menu.",118,.54f,224,gray);
+        label("\uE073: Return to HOME Menu",223,.54f,207,C2D_Color32(49,49,49,alpha));
+    }
+    if (noAudio && menu==Menu::Play) label("Audio unavailable: check dspfirm.cdc",178,.35f,300,blue);
+}
+
+void Display::present(float dim) {
     static const Tex3DS_SubTexture rect{128,128,0,1,1,0};
     C2D_TargetClear(target,C2D_Color32(0,0,0,255));
     C2D_SceneBegin(target);
     C2D_DrawImageAt({&texture,&rect},80,0,0,nullptr,240.f/128,240.f/128);
+    if (dim) C2D_DrawRectSolid(0,0,0,400,240,C2D_Color32(0,0,0,unsigned(155*dim+.5f)));
     C3D_FrameEnd(0);
 }
 
 Display::~Display() {
+    for (auto& icon : selectedIcons) if (icon.data) C3D_TexDelete(&icon);
+    for (auto& icon : icons) if (icon.data) C3D_TexDelete(&icon);
+    if (idle.data) C3D_TexDelete(&idle);
+    if (background.data) C3D_TexDelete(&background);
+    if (glyphs) C2D_TextBufDelete(glyphs);
     if (texture.data) C3D_TexDelete(&texture);
     if (scene) C2D_Fini();
     if (gpu) C3D_Fini();

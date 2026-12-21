@@ -23,13 +23,23 @@ host = executable('native-host', core, 'platform/host/main.cpp',
     override_options: ['cpp_std=c++17', 'optimization=2'])
 native = custom_target('native',
     input: files('aux/ctr/CMakeLists.txt', 'aux/ctr/icon.py',
-                 'platform/ctr/main.cpp', 'platform/ctr/Display.cpp', 'platform/ctr/Display.hpp',
+                 'platform/ctr/main.cpp', 'platform/ctr/Menu.hpp', 'platform/ctr/Display.cpp', 'platform/ctr/Display.hpp',
                  'platform/ctr/AudioDevice.cpp', 'platform/ctr/AudioDevice.hpp') + core,
     output: ['p8vc.elf', 'p8vc-icon.png'],
     command: [find_program('aux/ctr/build.sh'), '@PRIVATE_DIR@', '@OUTPUT0@', '@OUTPUT1@', '@INPUT@'],
     depend_files: files('aux/ctr/build.sh'), console: true)
 
 runtime_files = files('runtime/diagnostics.lua', 'runtime/stdlib.lua', 'runtime/environment.lua')
+if get_option('menu_icons') != ''
+  foreach icon : ['resume', 'reset', 'save']
+    runtime_files += files(get_option('menu_icons') / ('icon_' + icon + '_00.bclim'))
+  endforeach
+endif
+if get_option('menu_audio') != ''
+  foreach cue : ['open', 'move', 'accept', 'back', 'dialog']
+    runtime_files += files(get_option('menu_audio') / ('menu_' + cue + '.pcm'))
+  endforeach
+endif
 pack_3dsx = find_program('aux/3dsx/build.sh')
 pack_cia = find_program('aux/cia/build.sh')
 carts = {}
@@ -100,6 +110,10 @@ scheduler_test = executable('scheduler-test', 'tests/scheduler.cpp',
     dependencies: embedded_lua, native: true, build_by_default: false,
     override_options: ['cpp_std=c++17', 'b_ndebug=false'])
 test('scheduler', scheduler_test)
+menu_test = executable('menu-test', 'tests/menu.cpp', native: true, build_by_default: false,
+    override_options: ['cpp_std=c++17', 'b_ndebug=false'])
+test('menu', menu_test)
+test('menu-audio', python, args: ['-B', files('tests/menu_audio.py')])
 test('native-replay', python,
     args: ['-B', files('tests/native/check.py'), host, carts['runtime'], carts['graphics'], carts['audio'], carts['stdlib']],
     workdir: meson.project_source_root())

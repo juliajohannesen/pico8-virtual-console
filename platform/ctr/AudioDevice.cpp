@@ -1,6 +1,53 @@
 #include "AudioDevice.hpp"
 
+#include <cstdio>
+
 namespace p8 {
+void AudioDevice::loadCues() {
+    loaded=true;
+    const char* names[]={"open","move","accept","back","dialog"};
+    static_assert(sizeof names/sizeof *names==int(Cue::Count));
+    for (int i=0;i<int(Cue::Count);++i) {
+        char path[64];
+        std::snprintf(path,sizeof path,"romfs:/game/menu_%s.pcm",names[i]);
+        auto file=std::fopen(path,"rb");
+        if (!file) continue;
+        std::fseek(file,0,SEEK_END);
+        long size=std::ftell(file);
+        std::rewind(file);
+        if (size>0 && size<=128000 && size%2==0) {
+            void* data=linearAlloc(size);
+            if (data && std::fread(data,1,size,file)==size_t(size)) {
+                cues[i].data_vaddr=data;
+                cues[i].nsamples=size/2;
+                DSP_FlushDataCache(data,size);
+            } else if (data) linearFree(data);
+        }
+        std::fclose(file);
+    }
+}
+
+void AudioDevice::pause(bool paused) {
+    if (paused && !loaded) {
+        loadCues();
+        for (auto& cue : cues) if (cue.nsamples) { start(); break; }
+    }
+    if (samples) ndspChnSetPaused(0,paused);
+}
+
+void AudioDevice::play(Cue cue) {
+    auto& wave=cues[int(cue)];
+    if (!samples || !wave.nsamples) return;
+    // Channel zero belongs to the cartridge. Interrupt the last UI cue only.
+    ndspChnWaveBufClear(1);
+    ndspChnSetRate(1,32000);
+    ndspChnSetFormat(1,NDSP_FORMAT_MONO_PCM16);
+    float mix[12]={1,1};
+    ndspChnSetMix(1,mix);
+    wave.status=NDSP_WBUF_FREE;
+    ndspChnWaveBufAdd(1,&wave);
+}
+
 void AudioDevice::refill() {
     bool primed = false;
     while (true) {
@@ -67,9 +114,11 @@ AudioDevice::~AudioDevice() {
         threadFree(worker);
         worker = nullptr;
         ndspChnWaveBufClear(0);
+        ndspChnWaveBufClear(1);
         ndspExit();
         linearFree(samples);
         samples = nullptr;
     }
+    for (auto& cue : cues) if (cue.nsamples) linearFree(const_cast<void*>(cue.data_vaddr));
 }
 }
