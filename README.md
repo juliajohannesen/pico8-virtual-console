@@ -5,24 +5,39 @@ An unofficial project to run PICO-8 cartridges on Nintendo 3DS using
 a `.p8` cartridge into a standalone title with its own HOME Menu icon and
 save data.
 
-## First milestone
+## Play Starfall
 
-The `cia` target packages a Lua counter demo that boots from
-`romfs:/game/main.lua`. Installation, input, exit and persistence have been
-tested in Azahar 2127.1.1. Physical 3DS testing is still pending.
+After the Meson setup below, run `meson compile -C build/meson runtime`.
+Install `build/meson/p8vc-runtime.cia` as **P8VC Starfall**. Its test title
+ID is `000400000F8C7200`, distinct from the counter demo. Check for a
+conflicting title before installation.
+
+Catch eight stars. Move left and right with the D-pad, hold A to boost,
+press B to restart, and press START to quit. The top screen displays the
+128×128 framebuffer at 240×240. The bottom screen shows the controls.
+
+The runtime loads `carts/starfall.p8` from RomFS. It accepts Lua 5.1 source
+in `__lua__`, decodes `__gfx__`, ignores `__label__` and rejects other
+sections. It implements a subset of drawing, sprite, memory, timing and
+input functions. Each cart has a private environment. Only use trusted
+carts since there are no CPU or memory limits.
+
+The counter demo has run on physical hardware. Starfall has been tested
+in Azahar. With Lua 5.1 or LuaJIT present at Meson setup, run
+`meson test -C build/meson --print-errorlogs` for host runtime tests.
 
 ## Roadmap
 
-1. Verify RomFS loading and persistent storage on a 3DS.
-2. Add a desktop test host, cartridge parser and PICO-8 Lua translator.
-3. Implement the cartridge environment, memory, graphics, controls and audio.
+1. Add PICO-8 Lua dialect translation and cartridge section support.
+2. Extend graphics, memory mapping, math and input compatibility.
+3. Add audio and persistent cart data.
 4. Package games with a command-line builder, then add a cross-platform Qt GUI.
 
 ## Build LÖVE Potion for 3DS
 
 The build patches LÖVE Potion 3.0.2 to mount the embedded game for
 installed titles, use the SD card for saves and allow exiting with audio
-disabled. The PICO-8 compatibility layer is still to come.
+disabled. A native texture method uploads the indexed framebuffer.
 
 On an Arch-based Toolbx container named `devkitpro` with the devkitPro
 pacman repositories configured, install the build dependencies once:
@@ -57,7 +72,7 @@ For subsequent builds, run `meson compile -C build/meson`. LÖVE Potion is
 the default target. To refetch the sources and rebuild from scratch, run
 `meson setup --wipe build/meson` before compiling.
 
-## Build and test the CIA
+## Build and test the counter CIA
 
 After Meson setup, run:
 

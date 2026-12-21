@@ -1,6 +1,6 @@
 BasicInfo:
-  Title: P8VCTest
-  ProductCode: CTR-H-P8VT
+  Title: @TITLE@
+  ProductCode: CTR-H-@CODE@
   Logo: Homebrew
 
 RomFs:
@@ -8,7 +8,7 @@ RomFs:
 
 TitleInfo:
   Category: Application
-  UniqueId: 0xF8C71
+  UniqueId: @ID@
 
 Option:
   UseOnSD: true

@@ -9,8 +9,11 @@ cp "$2" "$work/runtime.elf"
 tar -xf "$3" -C "$work"
 cp "$4" "$work/test.rsf"
 mkdir -p "$work/romfs/game"
-cp "$5" "$6" "$work/romfs/game/"
-output="$PWD/$7"
+rm -f "$work/romfs/game/"*.lua "$work/romfs/game/"*.p8
+title=$5
+output="$PWD/$6"
+shift 6
+cp "$@" "$work/romfs/game/"
 cd "$work"
 
 # Cache verified Linux x86-64 release archives in Meson's private directory.
@@ -42,7 +45,7 @@ with wave.open("silent.wav", "wb") as sound:
     sound.setparams((1, 2, 16000, 0, "NONE", "NONE"))
     sound.writeframes(bytes(3200))
 PY
-"$banner" makesmdh -s "P8VC Test" -l "P8VC RomFS Test" -p "P8VC" -i icon.png -o icon.icn
+"$banner" makesmdh -s "$title" -l "$title" -p "P8VC" -i icon.png -o icon.icn
 "$banner" makebanner -i banner.png -a silent.wav -o banner.bnr
 ./makerom -f cia -rsf test.rsf -elf runtime.elf -icon icon.icn -banner banner.bnr -o "$output"
 BUILD

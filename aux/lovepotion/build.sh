@@ -26,7 +26,7 @@ fetch_source lovebrew/lovepotion 7f2b36a4fb472287dbb9c55151dbd8b26410b376 lovepo
 fetch_source love2d/lua-https e1b77046dd3cf1a9f61ddeb63cb39d47c844c089 lua-https
 
 # Always apply to the pinned version, including on incremental builds.
-sources=(source/modules/filesystem/physfs/filesystem.cpp source/modules/love/scripts/callbacks.lua)
+sources=(source/objects/texture/wrap_texture.cpp source/modules/filesystem/physfs/filesystem.cpp source/modules/love/scripts/callbacks.lua)
 mkdir -p pristine
 git -C lovepotion archive HEAD "${sources[@]}" | tar -x -C pristine
 sed -i 's/\r$//' pristine/source/modules/love/scripts/callbacks.lua

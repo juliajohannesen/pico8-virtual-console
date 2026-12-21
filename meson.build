@@ -12,11 +12,33 @@ lovepotion = custom_target(
   console: true,
 )
 
+test_spec = configure_file(
+  input: 'aux/cia/title.rsf.in', output: 'test.rsf',
+  configuration: {'TITLE': 'P8VCTest', 'CODE': 'P8VT', 'ID': '0xF8C71'},
+)
+runtime_spec = configure_file(
+  input: 'aux/cia/title.rsf.in', output: 'runtime.rsf',
+  configuration: {'TITLE': 'P8VCRun', 'CODE': 'P8VR', 'ID': '0xF8C72'},
+)
+cia_builder = [find_program('aux/cia/build.sh'), '@PRIVATE_DIR@', lovepotion[0], lovepotion[2]]
 custom_target(
   'cia',
-  input: [lovepotion[0], lovepotion[2], 'aux/cia/test.rsf',
-          'tests/romfs/conf.lua', 'tests/romfs/main.lua'],
+  input: ['tests/romfs/conf.lua', 'tests/romfs/main.lua'],
   output: 'p8vc-test.cia',
-  command: [find_program('aux/cia/build.sh'), '@PRIVATE_DIR@', '@INPUT@', '@OUTPUT@'],
+  command: cia_builder + [test_spec, 'P8VC Test', '@OUTPUT@', '@INPUT@'],
   console: true,
 )
+
+custom_target(
+  'runtime',
+  input: ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua',
+          'carts/starfall.p8'],
+  output: 'p8vc-runtime.cia',
+  command: cia_builder + [runtime_spec, 'P8VC Starfall', '@OUTPUT@', '@INPUT@'],
+  console: true,
+)
+
+lua = find_program('lua5.1', 'luajit', required: false)
+if lua.found()
+  test('runtime', lua, args: ['tests/runtime.lua'], workdir: meson.project_source_root())
+endif
