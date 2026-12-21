@@ -9,12 +9,19 @@
 namespace {
 double now() { return double(svcGetSystemTick()) / SYSCLOCK_ARM11; }
 
-unsigned buttons(u32 keys) {
+constexpr unsigned buttons(u32 keys) {
     constexpr u32 bits[] = {KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_B,KEY_A};
     unsigned mask = 0;
     for (int i=0;i<6;++i) if (keys&bits[i]) mask |= 1u<<i;
     return mask;
 }
+
+// libctru's directional keys combine the D-pad and Circle Pad.
+static_assert(buttons(KEY_CPAD_LEFT) == 1 && buttons(KEY_DLEFT) == 1);
+static_assert(buttons(KEY_CPAD_RIGHT) == 2 && buttons(KEY_DRIGHT) == 2);
+static_assert(buttons(KEY_CPAD_UP) == 4 && buttons(KEY_DUP) == 4);
+static_assert(buttons(KEY_CPAD_DOWN) == 8 && buttons(KEY_DDOWN) == 8);
+static_assert(buttons(KEY_CPAD_UP | KEY_CPAD_RIGHT) == 6);
 
 void run() {
     auto display = std::make_unique<p8::Display>();
@@ -86,7 +93,7 @@ void run() {
                     (machine->drawSeconds-draw)*1000/std::max(1u,ticks),
                     upload*1000/std::max(1u,uploads),wait*1000/frames,timer.discarded*1000,
                     machine->memoryKiB(),unsigned(audio->underruns.load()));
-            } else std::printf("PICO-8 Virtual Console\n\nD-pad: move   B: O   A: X\n");
+            } else std::printf("PICO-8 Virtual Console\n\nD-pad or Circle Pad: move\nB: O   A: X\n");
             if (audio->unavailable()) std::printf("Audio unavailable: check dspfirm.cdc\n");
             std::printf("\nY: stats    START: exit");
             refresh=false;

@@ -42,7 +42,9 @@ keep their own cartridges. Copy **only** `build/meson/p8vc-game.3dsx` via
 FTPD to `sdmc:/3ds/p8vc-game/p8vc-game.3dsx` and launch **P8VC Game** from
 HBL. The 3DSX embeds the translated cart and its original Lua source.
 
-- **D-pad**, **B** and **A** map to directions, O and X. **START** exits.
+- **D-pad** or **Circle Pad** controls direction. Tilting the Circle Pad
+  diagonally presses two directions together. **B** and **A** map to O and X.
+  **START** exits.
 - **Y** toggles the timing overlay. Compare simulated ticks per second
   with the target rate. Uploads count distinct frames sent to the GPU.
   The display reports mean update, draw, texture upload and GPU frame wait
@@ -256,7 +258,7 @@ are embedded. For each test, exit the game, overwrite the same file and
 relaunch it.
 
 Catch eight stars. Listen for a chime on each catch and a victory fanfare.
-Move left and right with the D-pad, hold A to boost,
+Move left and right with the D-pad or Circle Pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
 
