@@ -1,6 +1,8 @@
 #include "Display.hpp"
 #include "core/Machine.hpp"
 #include "core/Scheduler.hpp"
+#include "core/RestorePoint.hpp"
+#include <sys/stat.h>
 #include "AudioDevice.hpp"
 #include <cstdio>
 #include <cstring>
@@ -27,16 +29,45 @@ void run() {
     auto display = std::make_unique<p8::Display>();
     auto audio = std::make_unique<p8::AudioDevice>();
     auto machine = std::make_unique<p8::Machine>(audio.get());
+    auto slot=std::make_unique<p8::RestorePoint>();
+    p8::History history;
+    auto newSeed=[](){ return 1+int(svcGetSystemTick()%2147483646); };
+    auto boot=[](p8::Machine& vm,int seed) {
+        return vm.load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src",seed);
+    };
+    history.seed=newSeed();
     if (!display->init()) machine->error = "Display initialization failed";
-    else machine->load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src");
+    else if (boot(*machine,history.seed)) {
+        mkdir("sdmc:/3ds",0777);
+        mkdir("sdmc:/3ds/p8vc",0777);
+        slot->open("sdmc:/3ds/p8vc",machine->cartridgeId());
+        display->setPreview(*slot);
+    }
     bool stats = false, refresh = true, first = true, console = false;
     using p8::Menu;
     Menu menu=Menu::Play;
     using p8::Action;
     using p8::Cue;
     p8::MenuInput input;
-    bool closing=false, restart=false;
-    double fadeStart=0;
+    bool closing=false, restart=false, restored=false;
+    Action origin=Action::Resume;
+    std::unique_ptr<p8::Machine> candidate;
+    std::unique_ptr<p8::AudioState> previousAudio;
+    size_t cursor=0;
+    char message[128]{};
+    auto returnToMenu=[&]() {
+        menu=Menu::Pause;
+        input.focus={origin};
+        refresh=true;
+        audio->play(Cue::Back);
+    };
+    auto fail=[&](const char* reason) {
+        std::snprintf(message,sizeof message,"%s",reason);
+        menu=Menu::Error;
+        input.focus={Action::Cancel};
+        refresh=true;
+    };
+    double fadeStart=0, resetReveal=-1;
     float fadeFrom=1;
     u32 consumed=0;
     unsigned taps = 0, ticks = 0, uploads = 0, frames = 0, scroll = 0;
@@ -72,7 +103,53 @@ void run() {
         }
         u32 held=hidKeysHeld();
         consumed &= held;
-        if (menu==Menu::Play && (down & KEY_TOUCH) && !first) {
+        auto closeMenu=[&](Cue cue) {
+            closing=true;
+            fadeStart=now();
+            fadeFrom=opacity;
+            audio->play(cue);
+        };
+        auto finishLoad=[&]() {
+            history=slot->history();
+            restored=true;
+            audio->discardQueue();
+            menu=Menu::Loaded;
+            input.focus={Action::Cancel};
+            refresh=true;
+            audio->play(Cue::Accept);
+        };
+        if (menu==Menu::Loading) {
+            bool cancel=(down&KEY_B)!=0;
+            if (down&KEY_TOUCH) {
+                touchPosition touch{};
+                hidTouchRead(&touch);
+                cancel |= p8::footer.contains(touch.px,touch.py);
+            }
+            const auto& masks=slot->history().masks;
+            double until=now()+.012;
+            bool ok=candidate->error.empty() && candidate->stopped.empty();
+            while (!cancel && ok && cursor<masks.size() && now()<until) {
+                ok=candidate->step(masks[cursor++]) && candidate->stopped.empty();
+            }
+            std::snprintf(message,sizeof message,"Loading restore point... %u%%",
+                unsigned(cursor*100/std::max<size_t>(1,masks.size())));
+            refresh=true;
+            if (cancel || !ok || cursor==masks.size()) {
+                audio->replay(false);
+                if (!cancel && ok && slot->matches(*candidate)) {
+                    machine=std::move(candidate);
+                    machine->checkpoint();
+                    audio->start();
+                    finishLoad();
+                } else {
+                    candidate.reset();
+                    audio->restore(*previousAudio);
+                    if (cancel) returnToMenu();
+                    else fail("Could not reproduce this point.\nYour game is unchanged.");
+                }
+                previousAudio.reset();
+            }
+        } else if (menu==Menu::Play && (down & KEY_TOUCH) && !first) {
             menu=Menu::Pause;
             input={};
             taps=0;
@@ -88,21 +165,44 @@ void run() {
             auto before=input.focus;
             Action action=input.update(menu,buttons(down),down&KEY_A,held&KEY_A,
                                        down&KEY_B,down&KEY_TOUCH,held&KEY_TOUCH,
-                                       p8::hit(menu,touch.px,touch.py));
-            if (action==Action::Resume || action==Action::Confirm) {
-                restart=action==Action::Confirm;
-                closing=true;
-                fadeStart=now();
-                fadeFrom=opacity;
-                audio->play(restart ? Cue::Accept : Cue::Back);
-            } else if (action==Action::Reset) {
-                menu=Menu::ConfirmReset;
+                                       p8::hit(menu,touch.px,touch.py,slot->available()),slot->available());
+            if (action==Action::Resume) {
+                closeMenu(Cue::Back);
+            } else if (action==Action::Reset || action==Action::Save || action==Action::Load) {
+                origin=action;
+                menu=action==Action::Save ? Menu::ConfirmSave :
+                     action==Action::Load ? Menu::ConfirmLoad : Menu::ConfirmReset;
                 input.focus={Action::Cancel};
                 audio->play(Cue::Dialog);
-            } else if (action==Action::Cancel) {
-                menu=Menu::Pause;
-                input.focus={Action::Reset};
-                audio->play(Cue::Back);
+            } else if (action==Action::Cancel || (menu==Menu::Error && action==Action::Confirm)) {
+                returnToMenu();
+            } else if (action==Action::Confirm) {
+                if (menu==Menu::ConfirmSave) {
+                    if (!history.seed) fail("Session too long to save.");
+                    else if (!slot->save(*machine,history)) fail("Could not save the restore point.\nCheck your SD card.");
+                    else {
+                        display->setPreview(*slot);
+                        menu=Menu::Saved;
+                        input.focus={Action::Cancel};
+                        audio->play(Cue::Accept);
+                    }
+                } else if (menu==Menu::ConfirmLoad) {
+                    if (machine->rewind()) finishLoad();
+                    else {
+                        previousAudio=std::make_unique<p8::AudioState>();
+                        audio->capture(*previousAudio);
+                        audio->replay(true);
+                        candidate=std::make_unique<p8::Machine>(audio.get());
+                        boot(*candidate,slot->history().seed);
+                        cursor=0;
+                        menu=Menu::Loading;
+                        input.focus={Action::Cancel};
+                        std::snprintf(message,sizeof message,"Loading restore point...");
+                    }
+                } else {
+                    restart=true;
+                    closeMenu(Cue::Accept);
+                }
             } else if (before.selected!=input.focus.selected) {
                 audio->play(Cue::Move);
             }
@@ -113,15 +213,24 @@ void run() {
                 C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
                 float progress=p8::menuOpacity(now()-fadeStart);
                 opacity=closing ? fadeFrom*(1-progress) : progress;
-                display->drawBottom(menu,nullptr,false,input.focus,opacity);
-                display->present(opacity);
+                if (restored && refresh) display->upload(*machine);
+                display->drawBottom(menu,message,false,input.focus,opacity);
+                display->present(restart ? p8::resetShade(p8::pauseShade(fadeFrom),progress)
+                                         : p8::pauseShade(opacity));
                 refresh=false;
             } else gspWaitForVBlank();
             if (closing && opacity<=0) {
                 if (restart) {
-                    machine->load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src");
+                    history.masks.clear();
+                    history.seed=newSeed();
+                    boot(*machine,history.seed);
+                    audio->discardQueue();
+                }
+                if (restart || restored) {
                     timer={};
-                    update=draw=upload=wait=0;
+                    update=machine->updateSeconds;
+                    draw=machine->drawSeconds;
+                    upload=wait=0;
                     ticks=uploads=frames=0;
                     first=true;
                 }
@@ -131,7 +240,9 @@ void run() {
                 consumed=held;
                 audio->pause(false);
                 double transition=now();
-                start=restart ? transition : start+transition-last;
+                if (restart) resetReveal=transition;
+                start=(restart || restored) ? transition : start+transition-last;
+                restart=restored=false;
                 last=transition;
             }
             continue;
@@ -144,7 +255,9 @@ void run() {
         bool changed = first;
         first = false;
         while (machine->stopped.empty() && timer.consume(machine->hz())) {
-            if (!machine->step(taps | buttons(held & ~consumed))) { refresh=true; break; }
+            unsigned mask=taps | buttons(held & ~consumed);
+            if (!machine->step(mask)) { refresh=true; break; }
+            history.record(mask);
             taps = 0;
             ++ticks;
             changed = true;
@@ -183,7 +296,13 @@ void run() {
             update=machine->updateSeconds;
             draw=machine->drawSeconds;
         }
-        display->present();
+        unsigned shade=0;
+        if (resetReveal>=0) {
+            float progress=p8::menuOpacity(current-resetReveal);
+            shade=p8::resetShade(0,1-progress);
+            if (progress>=1) resetReveal=-1;
+        }
+        display->present(shade);
     }
 }
 }

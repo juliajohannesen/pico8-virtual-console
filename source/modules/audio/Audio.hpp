@@ -3,9 +3,12 @@
 struct lua_State;
 namespace p8 {
 // The worker renders from a private mirror. Never call Lua while holding the lock.
-class Audio {
-public:
+struct AudioState {
     Mixer mixer;
+    int fractional=0;
+};
+class Audio : public AudioState {
+public:
     virtual ~Audio() = default;
     virtual void lock() {}
     virtual void unlock() {}
@@ -15,7 +18,7 @@ public:
     void reset(const uint8_t* rom);
     void silence();
     void write(int address,uint8_t value);
-private:
-    int fractional = 0;
+    void capture(AudioState& out) { lock(); out=*this; unlock(); }
+    void restore(const AudioState& in) { lock(); static_cast<AudioState&>(*this)=in; unlock(); }
 };
 }

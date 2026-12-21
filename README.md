@@ -46,11 +46,12 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
   diagonally presses two directions together. **B** and **A** map to O and X.
   **START** exits.
 - Tap the **Touch Screen** to pause gameplay and audio. Choose **Resume Game**
-  to continue or **Reset** to restart after confirmation. Restore points are
-  disabled. **START** exits even while paused.
+  to continue or **Reset** to restart after confirmation. Use **Create Restore Point**
+  to save the current frame and **Load Restore Point** to return to it. **START** exits even while paused.
 - Use **Up/Down** on the D-pad or Circle Pad to select an available action.
-  In the reset dialog use **Left/Right**. Hold **A** to press the selected
-  button and release to activate it. **B** cancels or resumes. Gameplay
+  Press **Right** to select the dated preview. In confirmation dialogs,
+  **A** means Yes and **B** means No. After saving or loading, press **A**
+  to return to the pause menu. **B** resumes gameplay from the pause menu. Gameplay
   and cartridge audio stay paused until the 200 ms exit fade finishes.
 - Optional menu sounds use `-Dmenu_audio=directory`. Run
   `python3 aux/ctr/menu_audio.py input.cia build/menu-audio` with a decrypted
@@ -71,6 +72,27 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
 
 This target accepts text cartridges only. PNG cartridges, multi-file
 `#include` projects and some PICO-8 APIs are still unsupported.
+
+## Restore points
+
+The 3DS saves one point per translated cartridge in `sdmc:/3ds/p8vc/`.
+The 3DSX and CIA share the same point when the translated code and ROM
+match. Creating a new point replaces the old one after confirmation. Reset
+leaves it intact. The preview shows the saved screen and palette.
+
+During play, the runtime keeps a memory checkpoint of Lua, RAM, drawing
+state, input, random numbers and the mixer. Loading it does not replay
+earlier frames. After relaunch, or if the checkpoint could not fit in
+memory, the runtime rebuilds the game from the saved seed and input history.
+The SD file contains no live pointers. This recovery takes longer for longer
+sessions. Press **B** to cancel and keep the current game.
+
+Recovery checks the file and compares the reconstructed RAM with the saved
+frame before switching games. RAM equality cannot verify hidden Lua state.
+Carts that depend on the real clock, CPU load or asynchronous audio timing
+may diverge. Recording is limited to 2,097,152 ticks per run (about 19 hours
+at 30 Hz or 9.7 hours at 60 Hz). Reaching that limit disables new saves
+until reset or load and keeps the existing point.
 
 ## CIA packaging
 

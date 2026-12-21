@@ -10,7 +10,7 @@ class AudioDevice final : public Audio {
     ndspWaveBuf queue[buffers]{};
     int16_t* samples=nullptr;
     ndspWaveBuf cues[int(Cue::Count)]{};
-    bool loaded=false;
+    bool loaded=false, paused=false, replaying=false;
     void loadCues();
     int nextBuffer=0;
     bool attempted=false;
@@ -26,8 +26,10 @@ public:
     ~AudioDevice() override;
     void lock() override { LightLock_Lock(&mutex); }
     void unlock() override { LightLock_Unlock(&mutex); }
-    void start() override { if (!attempted) openDevice(); }
-    void tick(int) override {}
+    void start() override { if (!attempted && !replaying) openDevice(); }
+    void tick(int hz) override { if (replaying) Audio::tick(hz); }
+    void replay(bool enabled) { replaying=enabled; }
+    void discardQueue();
     void pause(bool paused);
     void play(Cue cue);
     bool unavailable() const { return attempted && !samples; }

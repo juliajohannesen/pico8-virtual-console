@@ -1,16 +1,18 @@
 #include "Display.hpp"
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include "core/Machine.hpp"
+#include "core/RestorePoint.hpp"
 
 namespace p8 {
-static void fillBackground(C3D_Tex& tex,Menu menu,Focus focus) {
+static void fillBackground(C3D_Tex& tex,Menu menu,Focus focus,bool available=false) {
     auto dst=static_cast<uint32_t*>(tex.data);
     for (unsigned y=0;y<240;++y) {
         unsigned row=(y/8)*4096+(y&1)*2+(y&2)*4+(y&4)*8;
         for (unsigned x=0;x<320;++x) {
             unsigned offset=row+(x/8)*64+(x&1)+(x&2)*2+(x&4)*4;
-            dst[offset]=skin::pixel(menu,x,y,focus);
+            dst[offset]=skin::pixel(menu,x,y,focus,available);
         }
     }
     C3D_TexFlush(&tex);
@@ -35,6 +37,8 @@ bool Display::init() {
     // Prepare the initial menu before the first timed transition.
     fillBackground(background,Menu::Pause,cachedFocus);
     cached=Menu::Pause;
+    if (!C3D_TexInit(&preview,128,128,GPU_RGBA8)) return false;
+    C3D_TexSetFilter(&preview,GPU_NEAREST,GPU_LINEAR);
     const char* names[] = {"resume","reset","save"};
     for (int i=0;i<3;++i) {
         char path[64];
@@ -54,7 +58,7 @@ bool Display::init() {
                 dst[j]=skin::iconPixel(pixels[j],false,row,size);
             }
             C3D_TexFlush(&icons[i]);
-            if (i<2 && C3D_TexInit(&selectedIcons[i],size,size,GPU_RGBA8)) {
+            if (C3D_TexInit(&selectedIcons[i],size,size,GPU_RGBA8)) {
                 auto selected=static_cast<uint32_t*>(selectedIcons[i].data);
                 for (unsigned j=0;j<size*size;++j)
                     selected[j]=skin::iconPixel(pixels[j],true,0,size);
@@ -66,7 +70,7 @@ bool Display::init() {
     return true;
 }
 
-void Display::upload(Machine& machine) {
+static void expand(C3D_Tex& texture,const uint8_t* screen,const uint8_t* palette) {
     static constexpr uint32_t colors[] = {
     0x000000ff, 0x1d2b53ff, 0x7e2553ff, 0x008751ff,
     0xab5236ff, 0x5f574fff, 0xc2c3c7ff, 0xfff1e8ff,
@@ -77,10 +81,9 @@ void Display::upload(Machine& machine) {
     0xbe1250ff, 0xff6c24ff, 0xa8e72eff, 0x00b543ff,
     0x065ab5ff, 0x754665ff, 0xff6e59ff, 0xff9d81ff,
     };
-    auto screen=machine.screen();
     uint32_t mapped[16];
     for (int i=0;i<16;++i) {
-        uint8_t index=machine.peek(0x5f10+i);
+        uint8_t index=palette[i];
         mapped[i]=colors[(index&15)+(index&128 ? 16 : 0)];
     }
     auto pixels = static_cast<uint32_t*>(texture.data);
@@ -97,12 +100,34 @@ void Display::upload(Machine& machine) {
     C3D_TexFlush(&texture);
 }
 
+void Display::upload(Machine& machine) {
+    uint8_t palette[16];
+    for (int i=0;i<16;++i) palette[i]=machine.peek(0x5f10+i);
+    expand(texture,machine.screen(),palette);
+}
+
+void Display::setPreview(const RestorePoint& point) {
+    available=point.available();
+    if (available) {
+        expand(preview,point.screen.data(),point.palette.data());
+        date[0]=timestamp[0]=0;
+        std::time_t saved=point.timestamp();
+        if (saved>0) {
+            if (auto tm=std::localtime(&saved)) {
+                std::strftime(date,sizeof date,"%m/%d/%Y",tm);
+                std::strftime(timestamp,sizeof timestamp,"%m/%d/%Y (%H:%M)",tm);
+            }
+        }
+    }
+    cached=Menu::Play;
+}
+
 // The bottom framebuffer stays visible between UI changes.
 void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus, float opacity) {
     C2D_TargetClear(bottom,C2D_Color32(18,35,74,255));
     C2D_SceneBegin(bottom);
     if (menu!=Menu::Play && (cached!=menu || cachedFocus!=focus)) {
-        fillBackground(background,menu,focus);
+        fillBackground(background,menu,focus,available);
         cached=menu;
         cachedFocus=focus;
     }
@@ -128,11 +153,51 @@ void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus
         label(text,y-offset,scale,width,active ? C2D_Color32(50,150,50,255) : white,x);
         label(text,y+offset,scale,width,active ? C2D_Color32(226,255,226,255) : ink,x);
     };
-    if (menu==Menu::ConfirmReset) {
-        label("Reset the game?",85,.56f,260,ink);
-        label("Unsaved progress will be lost.",110,.44f,264,ink);
-        buttonLabel("Cancel",91,156,.5f,115,Action::Cancel);
-        buttonLabel("Reset",229,156,.5f,115,Action::Confirm);
+    auto thumbnail=[&](Box box) {
+        static const Tex3DS_SubTexture full{128,128,0,1,1,0};
+        // Preserve the square PICO-8 framebuffer inside the VC preview frame.
+        C2D_DrawRectSolid(box.x,box.y,0,box.w,box.h,C2D_Color32(0,0,0,255));
+        float scale=box.h/128.f;
+        C2D_DrawImageAt({&preview,&full},box.x+(box.w-box.h)/2,box.y,0,nullptr,scale,scale);
+    };
+    if (menu!=Menu::Play && menu!=Menu::Pause) {
+        const u32 black=C2D_Color32(0,0,0,255);
+        const char* title=menu==Menu::ConfirmReset ? "Reset" :
+            menu==Menu::ConfirmSave || menu==Menu::Saved ? "Create Restore Point" :
+            menu==Menu::Error ? "Restore Point" : "Load Restore Point";
+        label(title,33,.46f,264,white);
+        if (menu==Menu::ConfirmSave) {
+            label(available ? "Replace the existing restore\npoint with your current\ngame progress?" :
+                  "Create a restore point\nfor your game progress and\nin-game save data now?",
+                  110,.56f,263,black);
+        } else if (menu==Menu::Saved) {
+            thumbnail(savedImage);
+            label("Restore point created.",156,.56f,260,black);
+        } else if (menu==Menu::ConfirmLoad) {
+            thumbnail(loadImage);
+            label(timestamp,86,.51f,180,black,198);
+            label("Load this restore point?",104,.51f,180,black,198);
+            label("Current game progress (including\nin-game save data) will be replaced.",
+                  153,.47f,264,C2D_Color32(255,102,0,255));
+        } else if (menu==Menu::Loaded) {
+            label("Restore point loaded.",112,.56f,260,black);
+        } else if (menu==Menu::ConfirmReset) {
+            label("Reset the game?\nUnsaved progress will be lost.",111,.54f,264,black);
+        } else {
+            label(stats,110,.49f,264,black);
+        }
+        auto key=[&](const char* text,float x,float width,Action action) {
+            float y=focus.pressed && focus.selected==action ? 201 : 199;
+            label(text,y+2,.69f,width,white,x);
+            label(text,y,.69f,width,C2D_Color32(55,55,55,255),x);
+        };
+        if (isConfirmation(menu)) {
+            key("\uE001 No",90,128,Action::Cancel);
+            key("\uE000 Yes",230,128,Action::Confirm);
+        } else {
+            key(menu==Menu::Loading ? "\uE001 Cancel" : "\uE000 Virtual Console Menu",
+                160,266,Action::Cancel);
+        }
     } else if (menu==Menu::Pause) {
         static const Tex3DS_SubTexture small{32,32,0,1,1,0}, large{64,64,0,1,1,0};
         auto iconFor=[&](int i,Action action) {
@@ -140,12 +205,17 @@ void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus
         };
         if (icons[0].data) C2D_DrawImageAt({iconFor(0,Action::Resume),&small},11,19,0);
         if (icons[1].data) C2D_DrawImageAt({iconFor(1,Action::Reset),&large},-1,171,0);
-        if (icons[2].data) C2D_DrawImageAt({&icons[2],&large},-2,85,0);
+        if (icons[2].data) C2D_DrawImageAt({iconFor(2,Action::Save),&large},-2,85,0);
         buttonLabel("Resume Game",icons[0].data ? 103 : 86,37,.56f,108,Action::Resume);
         buttonLabel("Reset",icons[1].data ? 103 : 86,203,.56f,108,Action::Reset);
-        buttonLabel("Create\nRestore Point",icons[2].data ? 102 : 86,120,.55f,110,Action::None);
-        label("Load\nRestore Point",187,.55f,115,muted,244);
-    } else if (stats) {
+        buttonLabel("Create\nRestore Point",icons[2].data ? 102 : 86,120,.55f,110,Action::Save);
+        if (available) {
+            thumbnail(slotImage);
+            label(date,31,.46f,122,focus.highlighted(Action::Load) ? white :
+                  C2D_Color32(123,148,123,255),244);
+            buttonLabel("Load\nRestore Point",244,187,.55f,115,Action::Load);
+        } else label("Load\nRestore Point",187,.55f,115,muted,244);
+    } else if (menu==Menu::Play && stats) {
         label(stats,103,.41f,300,white);
         label("Y: Hide stats     START: Exit",202,.39f,300,blue);
     }
@@ -165,18 +235,19 @@ void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus
     if (noAudio && menu==Menu::Play) label("Audio unavailable: check dspfirm.cdc",178,.35f,300,blue);
 }
 
-void Display::present(float dim) {
+void Display::present(unsigned shade) {
     static const Tex3DS_SubTexture rect{128,128,0,1,1,0};
     C2D_TargetClear(target,C2D_Color32(0,0,0,255));
     C2D_SceneBegin(target);
     C2D_DrawImageAt({&texture,&rect},80,0,0,nullptr,240.f/128,240.f/128);
-    if (dim) C2D_DrawRectSolid(0,0,0,400,240,C2D_Color32(0,0,0,unsigned(155*dim+.5f)));
+    if (shade) C2D_DrawRectSolid(0,0,0,400,240,C2D_Color32(0,0,0,shade));
     C3D_FrameEnd(0);
 }
 
 Display::~Display() {
     for (auto& icon : selectedIcons) if (icon.data) C3D_TexDelete(&icon);
     for (auto& icon : icons) if (icon.data) C3D_TexDelete(&icon);
+    if (preview.data) C3D_TexDelete(&preview);
     if (idle.data) C3D_TexDelete(&idle);
     if (background.data) C3D_TexDelete(&background);
     if (glyphs) C2D_TextBufDelete(glyphs);

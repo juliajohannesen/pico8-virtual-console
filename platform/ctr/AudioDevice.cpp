@@ -32,7 +32,20 @@ void AudioDevice::pause(bool paused) {
         loadCues();
         for (auto& cue : cues) if (cue.nsamples) { start(); break; }
     }
+    lock();
+    this->paused=paused;
     if (samples) ndspChnSetPaused(0,paused);
+    unlock();
+    if (!paused && samples) LightEvent_Signal(&wake);
+}
+
+void AudioDevice::discardQueue() {
+    if (!samples) return;
+    lock();
+    ndspChnWaveBufClear(0);
+    for (auto& buf : queue) buf.status=NDSP_WBUF_FREE;
+    nextBuffer=0;
+    unlock();
 }
 
 void AudioDevice::play(Cue cue) {
@@ -53,6 +66,8 @@ void AudioDevice::refill() {
     while (true) {
         LightEvent_Wait(&wake);
         if (stopping.load()) return;
+        lock();
+        if (paused) { unlock(); continue; }
         // If even the newest buffer has finished, the entire queue drained.
         if (primed && queue[(nextBuffer+buffers-1)%buffers].status==NDSP_WBUF_DONE)
             ++underruns;
@@ -60,14 +75,13 @@ void AudioDevice::refill() {
             auto& buf = queue[nextBuffer];
             if (buf.status!=NDSP_WBUF_FREE && buf.status!=NDSP_WBUF_DONE) break;
             int16_t* data = samples+nextBuffer*frames;
-            LightLock_Lock(&mutex);
             mixer.render(data,frames);
-            LightLock_Unlock(&mutex);
             DSP_FlushDataCache(data,frames*sizeof(int16_t));
             ndspChnWaveBufAdd(0,&buf);
             nextBuffer = (nextBuffer+1)%buffers;
         }
         primed = true;
+        unlock();
     }
 }
 

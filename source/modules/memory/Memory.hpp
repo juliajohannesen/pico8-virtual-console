@@ -17,6 +17,8 @@ class Memory {
         return ram[address];
     }
 public:
+    const auto& bytes() const { return ram; }
+    void restore(const std::array<uint8_t,65536>& saved) { ram=saved; remap(); }
     Memory() = default;
     Memory(const Memory&) = delete;
     Memory& operator=(const Memory&) = delete;

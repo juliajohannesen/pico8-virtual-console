@@ -4,19 +4,46 @@
 using namespace p8;
 
 int main() {
+    static_assert(!isConfirmation(Menu::Play) && !isConfirmation(Menu::Pause));
+    static_assert(!isConfirmation(Menu::Loading) && !isConfirmation(Menu::Error));
+    static_assert(isConfirmation(Menu::ConfirmReset) && isConfirmation(Menu::ConfirmSave)
+                  && isConfirmation(Menu::ConfirmLoad));
+    static_assert(hit(Menu::Play,229,156)==Action::None);
     static_assert(hit(Menu::Play,86,37)==Action::None);
     static_assert(hit(Menu::Pause,86,37)==Action::Resume);
     static_assert(hit(Menu::Pause,86,203)==Action::Reset);
-    static_assert(hit(Menu::Pause,86,120)==Action::None);
+    static_assert(hit(Menu::Pause,86,120)==Action::Save);
     static_assert(hit(Menu::Pause,244,187)==Action::None);
-    static_assert(hit(Menu::ConfirmReset,91,156)==Action::Cancel);
-    static_assert(hit(Menu::ConfirmReset,229,156)==Action::Confirm);
+    static_assert(hit(Menu::Pause,244,187,true)==Action::Load);
+    static_assert(hit(Menu::ConfirmSave,229,199)==Action::Confirm);
+    static_assert(hit(Menu::ConfirmLoad,91,199)==Action::Cancel);
+    static_assert(hit(Menu::ConfirmReset,91,199)==Action::Cancel);
+    static_assert(hit(Menu::ConfirmReset,229,199)==Action::Confirm);
     static_assert(hit(Menu::ConfirmReset,160,156)==Action::None);
+
+    static_assert(hit(Menu::ConfirmSave,159,178)==Action::Cancel);
+    static_assert(hit(Menu::ConfirmSave,160,178)==Action::Confirm);
+    static_assert(hit(Menu::Saved,298,218)==Action::Cancel);
+    static_assert(hit(Menu::Loaded,30,200)==Action::Cancel);
+    static_assert(hit(Menu::Loaded,160,120)==Action::None);
+    assert(skin::pixel(Menu::ConfirmSave,51,49)==0xe4ede4ff);
+    assert(skin::pixel(Menu::ConfirmSave,51,54)==0xfefefeff);
+    assert(skin::pixel(Menu::ConfirmLoad,51,49)==0xe4ede4ff);
+    assert(skin::pixel(Menu::ConfirmSave,159,200)==0x8c8c8cff);
+    assert(skin::pixel(Menu::Saved,159,200)==0xc3d5c3ff);
 
     static_assert(menuOpacity(0)==0);
     static_assert(menuOpacity(.1)==.5f);
     static_assert(menuOpacity(.2)==1);
     static_assert(menuOpacity(1)==1);
+
+    static_assert(pauseShade(1)==155 && pauseShade(0)==0);
+    static_assert(resetShade(pauseShade(1),menuOpacity(0))==155);
+    static_assert(resetShade(pauseShade(1),menuOpacity(.1))==205);
+    static_assert(resetShade(pauseShade(1),menuOpacity(.2))==255);
+    static_assert(resetShade(0,1-menuOpacity(0))==255);
+    static_assert(resetShade(0,1-menuOpacity(.1))==128);
+    static_assert(resetShade(0,1-menuOpacity(.2))==0);
 
     MenuInput input;
     auto pad=[&](Menu page,unsigned dirs,bool press=false,bool back=false) {
@@ -24,16 +51,30 @@ int main() {
     };
     assert(input.focus.selected==Action::Resume);
     pad(Menu::Pause,8);
+    assert(input.focus.selected==Action::Save);
+    pad(Menu::Pause,2);
+    assert(input.focus.selected==Action::Save);
+    input.update(Menu::Pause,2,false,false,false,false,false,Action::None,true);
+    assert(input.focus.selected==Action::Load);
+    pad(Menu::Pause,1);
+    assert(input.focus.selected==Action::Save);
+    pad(Menu::Pause,8);
     assert(input.focus.selected==Action::Reset);
     pad(Menu::Pause,4);
+    pad(Menu::Pause,4);
     assert(input.focus.selected==Action::Resume);
+    pad(Menu::Pause,8);
     assert(pad(Menu::Pause,8,true)==Action::None && input.focus.pressed);
     assert(pad(Menu::Pause,0)==Action::Reset && !input.focus.pressed);
-    pad(Menu::ConfirmReset,2);
-    assert(input.focus.selected==Action::Confirm);
-    pad(Menu::ConfirmReset,1);
-    assert(input.focus.selected==Action::Cancel);
-    assert(pad(Menu::ConfirmReset,0,false,true)==Action::Cancel);
+    for (auto page : {Menu::ConfirmReset,Menu::ConfirmSave,Menu::ConfirmLoad}) {
+        assert(pad(page,0,true)==Action::None && input.focus.pressed);
+        assert(pad(page,0)==Action::Confirm);
+        assert(pad(page,0,false,true)==Action::Cancel);
+    }
+    for (auto page : {Menu::Saved,Menu::Loaded}) {
+        assert(pad(page,0,true)==Action::None);
+        assert(pad(page,0)==Action::Cancel);
+    }
     assert(pad(Menu::Pause,0,false,true)==Action::Resume);
 
     auto touch=[&](Action under,bool down,bool held) {
@@ -86,5 +127,6 @@ int main() {
     assert(skin::pixel(Menu::Pause,80,203,{Action::Resume})==0xd2d6d2ff);
     assert(skin::pixel(Menu::Pause,80,120)==0xd2d6d2ff);
     assert(skin::pixel(Menu::Pause,220,15)==0x849c84ff);
+    assert(skin::pixel(Menu::Pause,220,20,{Action::Load},true)==0x27d257ff);
     assert(skin::pixel(Menu::Pause,220,85)==0x859d85ff);
 }

@@ -26,7 +26,7 @@ constexpr int handler=1, control=2, api=3;
 }
 
 Machine::Machine(Audio* device)
-    : headless(device ? nullptr : new Audio), audio(device ? *device : *headless), L(luaL_newstate()) {
+    : headless(device ? nullptr : new Audio), audio(device ? *device : *headless), L(lua_newstate(LuaHeap::allocate,&heap)) {
     if (!L) { error="Could not allocate Lua state"; return; }
     luaL_openlibs(L);
     memory.audio=&audio;
@@ -128,6 +128,66 @@ bool Machine::step(unsigned mask) {
     if (!restart && stopped.empty() && !call("_draw")) return false;
     drawSeconds+=seconds()-mid;
     audio.tick(rateHz);
+    return true;
+}
+
+static uint64_t fingerprint(const void* data,size_t size,uint64_t hash=14695981039346656037ull) {
+    auto bytes=static_cast<const uint8_t*>(data);
+    while (size--) hash=(hash^*bytes++)*1099511628211ull;
+    return hash;
+}
+uint64_t Machine::cartridgeId() const {
+    return fingerprint(memory.rom.data(),memory.rom.size(),
+                       fingerprint(cartridge.code.data(),cartridge.code.size()));
+}
+uint64_t Machine::ramId() const {
+    return fingerprint(memory.bytes().data(),memory.bytes().size());
+}
+
+void Machine::forget() {
+    heap.clear();
+    snapshot.reset();
+}
+
+bool Machine::checkpoint() {
+    if (!L || !error.empty() || !stopped.empty()) return false;
+    auto saved=std::unique_ptr<Snapshot>(new(std::nothrow) Snapshot);
+    if (!saved || !heap.save()) return false;
+    saved->cart=cartridgeId();
+    saved->ram=memory.bytes();
+    audio.capture(saved->audio);
+    saved->input=input;
+    saved->math=math;
+    std::copy_n(graphics.secondary,16,saved->secondary);
+    saved->connected=graphics.connected;
+    saved->x=graphics.lastX;
+    saved->y=graphics.lastY;
+    saved->margin=text.margin;
+    saved->seed=seed;
+    saved->hz=rateHz;
+    saved->restart=restart;
+    snapshot=std::move(saved);
+    return true;
+}
+
+bool Machine::rewind() {
+    if (!snapshot || snapshot->cart!=cartridgeId()) return false;
+    auto& saved=*snapshot;
+    heap.restore();
+    memory.restore(saved.ram);
+    audio.restore(saved.audio);
+    input=saved.input;
+    math=saved.math;
+    std::copy_n(saved.secondary,16,graphics.secondary);
+    graphics.connected=saved.connected;
+    graphics.lastX=saved.x;
+    graphics.lastY=saved.y;
+    text.margin=saved.margin;
+    seed=saved.seed;
+    rateHz=saved.hz;
+    restart=saved.restart;
+    stopped.clear();
+    error.clear();
     return true;
 }
 

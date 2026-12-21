@@ -4,7 +4,11 @@
 #include <cstdint>
 
 namespace p8 {
-enum class Menu { Play, Pause, ConfirmReset };
+enum class Menu { Play, Pause, ConfirmReset, ConfirmSave, ConfirmLoad, Saved, Loaded, Loading, Error };
+constexpr bool isConfirmation(Menu menu) {
+    return menu==Menu::ConfirmReset || menu==Menu::ConfirmSave || menu==Menu::ConfirmLoad;
+}
+
 struct Box {
     int x,y,w,h;
     constexpr bool contains(int px,int py) const {
@@ -12,17 +16,22 @@ struct Box {
     }
 };
 constexpr Box resume{6,11,160,52}, resetGame{6,177,160,52};
-constexpr Box cancel{26,133,130,46}, confirm{164,133,130,46};
+constexpr Box createPoint{6,72,160,95}, loadPoint{174,11,140,218};
+constexpr Box dialog{20,19,280,201};
+constexpr Box cancel{20,178,140,42}, confirm{160,178,140,42}, footer{20,178,280,42};
+constexpr Box savedImage{120,59,80,72}, loadImage{33,65,68,62}, slotImage{188,49,112,101};
 
-enum class Action { None, Resume, Reset, Cancel, Confirm };
-constexpr Action hit(Menu menu,int x,int y) {
+enum class Action { None, Resume, Reset, Save, Load, Cancel, Confirm };
+constexpr Action hit(Menu menu,int x,int y,bool available=false) {
     if (menu==Menu::Pause) {
         if (resume.contains(x,y)) return Action::Resume;
+        if (createPoint.contains(x,y)) return Action::Save;
+        if (available && loadPoint.contains(x,y)) return Action::Load;
         if (resetGame.contains(x,y)) return Action::Reset;
-    } else if (menu==Menu::ConfirmReset) {
+    } else if (isConfirmation(menu)) {
         if (cancel.contains(x,y)) return Action::Cancel;
         if (confirm.contains(x,y)) return Action::Confirm;
-    }
+    } else if (menu!=Menu::Play && footer.contains(x,y)) return Action::Cancel;
     return Action::None;
 }
 
@@ -41,7 +50,7 @@ struct MenuInput {
 
     // Direction bits use the same left/right/up/down order as the cartridge.
     Action update(Menu menu,unsigned directions,bool aDown,bool aHeld,bool back,
-                  bool touchDown,bool touching,Action under) {
+                  bool touchDown,bool touching,Action under,bool available=false) {
         if (back) {
             focus.pressed=false;
             return menu==Menu::Pause ? Action::Resume : Action::Cancel;
@@ -60,13 +69,18 @@ struct MenuInput {
             stylus=true;
         } else if (!touching) {
             if (menu==Menu::Pause) {
-                if (directions&4) focus.selected=Action::Resume;
-                else if (directions&8) focus.selected=Action::Reset;
-            } else {
-                if (directions&1) focus.selected=Action::Cancel;
-                else if (directions&2) focus.selected=Action::Confirm;
+                if ((directions&2) && available) focus.selected=Action::Load;
+                else if (focus.selected==Action::Load) {
+                    if (directions&1) focus.selected=Action::Save;
+                } else if (directions&4) {
+                    focus.selected=focus.selected==Action::Reset ? Action::Save : Action::Resume;
+                } else if (directions&8) {
+                    focus.selected=focus.selected==Action::Resume ? Action::Save : Action::Reset;
+                }
             }
             if (aDown) {
+                if (menu!=Menu::Pause)
+                    focus.selected=isConfirmation(menu) ? Action::Confirm : Action::Cancel;
                 stylus=false;
                 focus.pressed=true;
             }
@@ -77,6 +91,15 @@ struct MenuInput {
 
 constexpr float menuOpacity(double elapsed) {
     return float(std::clamp(elapsed / 0.200, 0.0, 1.0));
+}
+
+// Resume lifts the pause shade. Reset instead hides the old frame completely
+// before replacing the cartridge state, then reveals the new frame.
+constexpr unsigned pauseShade(float opacity) {
+    return unsigned(155*opacity+.5f);
+}
+constexpr unsigned resetShade(float from,float progress) {
+    return unsigned(from+(255-from)*progress+.5f);
 }
 
 namespace skin {
@@ -168,7 +191,67 @@ inline uint32_t panel(uint32_t bg,Box r,int x,int y,const Bevel& style) {
     if (edge>=6) return style.face;
     return (dx<dy ? style.side : (lower ? style.bottom : style.top))[edge];
 }
-inline uint32_t pixel(Menu menu,int x,int y,Focus focus={}) {
+// The restore dialogs use full-width horizontal bands at native resolution.
+inline uint32_t dialogPixel(Menu menu,int x,int y,uint32_t bg,Focus focus) {
+    int dx=std::min(x-dialog.x,dialog.x+dialog.w-1-x);
+    int dy=std::min(y-dialog.y,dialog.y+dialog.h-1-y);
+    int distance=std::max(-dx,-dy);
+    uint32_t behind=mix(bg,0x001800ff,85);
+    if (distance<12) behind=mix(behind,0x001800ff,(12-std::max(0,distance))*8);
+    if (distance>0) return behind;
+    uint32_t color;
+    if (y<49) {
+        color=mix(0x3e7646ff,0x91a491ff,(y-19)*255/29,true);
+    } else if (y<178) {
+        // Alternating half-tiles point up for loading and down for saving.
+        bool up=menu==Menu::ConfirmLoad || menu==Menu::Loaded || menu==Menu::Loading;
+        int row=up ? (menu==Menu::ConfirmLoad ? 177 : 186)-y :
+                     y-(menu==Menu::Saved ? 43 : 48);
+        int col=(x+((row/8)&1)*8)%16;
+        // Antialiased half-widths of the symmetric 8x6 motifs.
+        constexpr int down[][4]={{18,26,26,26},{1,24,26,26},{0,9,26,26},
+                                 {0,0,18,26},{0,0,1,24},{0,0,0,9}};
+        constexpr int upward[][4]={{14,26,26,26},{0,22,26,26},{0,5,26,26},
+                                   {0,0,14,26},{0,0,0,23},{0,0,0,5}};
+        int coverage=0;
+        if (col<8 && row%8<6) {
+            int u=std::min(col,7-col), v=row%8;
+            coverage=up ? upward[v][u] : down[v][u];
+        }
+        color=mix(0xfefefeff,0xe4ede4ff,coverage*255/26,true);
+    } else {
+        static constexpr uint8_t bands[][2]={
+            {140,140},{140,140},{255,255},{229,239},{223,236},{223,236},
+            {219,233},{212,229},{208,225},{208,225},{207,225},{206,225},
+            {206,224},{205,223},{203,222},{202,220},{201,218},{199,217},
+            {198,216},{197,215},{196,215},{195,214},{195,213},{195,213},
+            {194,213},{195,214},{195,214},{196,215},{196,216},{197,216},
+            {197,216},{197,217},{198,217},{198,217},{198,217},{197,217},
+            {189,207},{179,194},{167,179},{167,179},{191,203},{234,238}
+        };
+        static_assert(sizeof bands/sizeof *bands==footer.h);
+        auto band=bands[y-footer.y];
+        color=uint32_t(band[0])*0x01000100u+(uint32_t(band[1])<<16)+255;
+        if (focus.pressed && focus.selected==hit(menu,x,y))
+            color=mix(color,0x78b478ff,130);
+        if (isConfirmation(menu) && y>=180) {
+            if (x==159 || x==160) color=0x8c8c8cff;
+            if (x==161) color=0xffffffff;
+        }
+        if (dx<2) color=mix(color,0xffffffff,95);
+    }
+    if (dx<6 && dy<6) {
+        float a=5.5f-dx,b=5.5f-dy;
+        return mix(behind,color,int(255*std::clamp(6.5f-std::sqrt(a*a+b*b),0.f,1.f)));
+    }
+    return color;
+}
+inline uint32_t frame(uint32_t bg,Box image,int x,int y) {
+    int edge=std::max({image.x-x,x-image.x-image.w+1,image.y-y,y-image.y-image.h+1});
+    constexpr uint32_t border[]={0x808080ff,0x828282ff,0xa2a2a2ff,0xacacacff,0xdbdbdbff,0xfafafaff};
+    return edge<0 || edge>5 ? bg : border[edge];
+}
+inline uint32_t pixel(Menu menu,int x,int y,Focus focus={},bool available=false) {
     if (menu==Menu::Play) {
         float side=std::min(x,319-x)/16.f;
         float end=std::min(y,218-y)/18.f;
@@ -183,20 +266,21 @@ inline uint32_t pixel(Menu menu,int x,int y,Focus focus={}) {
     uint32_t c=contrast==0 ? 0x889f88ff : contrast>0 ? 0x779277ff : 0x99ad99ff;
     int border=std::min({x,y,319-x,239-y});
     if (border<36) c=mix(c,0x627862ff,120-border*3);
+    if (menu!=Menu::Pause) {
+        c=dialogPixel(menu,x,y,c,focus);
+        if (menu==Menu::Saved) c=frame(c,savedImage,x,y);
+        if (menu==Menu::ConfirmLoad) c=frame(c,loadImage,x,y);
+        return c;
+    }
     c=panel(c,resume,x,y,buttonStyle(focus,Action::Resume));
     c=panel(c,resetGame,x,y,buttonStyle(focus,Action::Reset));
-    c=panel(c,{6,72,160,95},x,y,normal);
-    c=panel(c,{174,11,140,218},x,y,disabled);
+    c=panel(c,createPoint,x,y,buttonStyle(focus,Action::Save));
+    c=panel(c,loadPoint,x,y,available ? buttonStyle(focus,Action::Load) : disabled);
+    if (available) return frame(c,slotImage,x,y);
     if (Box{184,44,120,110}.contains(x,y)) {
         constexpr uint32_t inset[]={0x789278ff,0x6d886dff,0x6a856aff,
                                    0x617d61ff,0x637f63ff,0x7a937aff,0x859d85ff};
         c=inset[std::min({x-184,303-x,y-44,153-y,6})];
-    }
-    if (menu==Menu::ConfirmReset) {
-        c=mix(c,0x000000ff,155);
-        c=panel(c,{12,53,296,138},x,y,normal);
-        c=panel(c,cancel,x,y,buttonStyle(focus,Action::Cancel));
-        c=panel(c,confirm,x,y,buttonStyle(focus,Action::Confirm));
     }
     return c;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "Cartridge.hpp"
+#include "LuaHeap.hpp"
 #include "modules/audio/Audio.hpp"
 #include "modules/graphics/Graphics.hpp"
 #include "modules/text/Text.hpp"
@@ -23,6 +24,11 @@ public:
     uint8_t peek(unsigned address) const { return memory.read(address); }
     int hz() const { return rateHz; }
     int memoryKiB() const;
+    uint64_t cartridgeId() const;
+    uint64_t ramId() const;
+    bool checkpoint();
+    bool rewind();
+    void forget();
     std::string error, stopped;
     double updateSeconds = 0, drawSeconds = 0;
 
@@ -35,6 +41,18 @@ private:
     Text text{graphics};
     Input input;
     Math math;
+    LuaHeap heap;
+    struct Snapshot {
+        std::array<uint8_t,65536> ram;
+        AudioState audio;
+        Input input;
+        Math math;
+        uint8_t secondary[16];
+        int x,y,margin,seed,hz;
+        bool connected,restart;
+        uint64_t cart;
+    };
+    std::unique_ptr<Snapshot> snapshot;
     lua_State* L;
     std::string environment;
     int seed=0, rateHz=30;

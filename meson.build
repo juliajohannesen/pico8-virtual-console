@@ -3,6 +3,7 @@ project('pico8-virtual-console', 'cpp', meson_version: '>=0.60')
 python = import('python').find_installation()
 # Both frontends run the same interpreter API and cartridge implementation.
 core = files(
+    'source/core/LuaHeap.hpp', 'source/core/RestorePoint.cpp', 'source/core/RestorePoint.hpp',
     'source/core/Cartridge.cpp', 'source/core/Cartridge.hpp',
     'source/modules/input/Input.hpp', 'source/modules/input/wrap_input.cpp',
     'source/modules/math/Math.hpp', 'source/modules/math/wrap_math.cpp',
@@ -117,3 +118,9 @@ test('menu-audio', python, args: ['-B', files('tests/menu_audio.py')])
 test('native-replay', python,
     args: ['-B', files('tests/native/check.py'), host, carts['runtime'], carts['graphics'], carts['audio'], carts['stdlib']],
     workdir: meson.project_source_root())
+
+restore_test = executable('restore-test', core, 'tests/restore.cpp',
+    include_directories: include_directories('source'), dependencies: embedded_lua,
+    native: true, build_by_default: false, override_options: ['cpp_std=c++17','b_ndebug=false'])
+test('restore', restore_test, args: [meson.current_build_dir() / 'test-slots',
+     files('tests/native/restore.p8')[0], carts['runtime']], workdir: meson.project_source_root())
