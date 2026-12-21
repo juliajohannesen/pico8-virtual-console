@@ -1,10 +1,10 @@
-local installGraphics = not p8native and require("graphics")
+local installGraphics = require("graphics")
 local installBits = require("bits")
-local installText = not p8native and require("text")
+local installText = require("text")
 -- Host-independent PICO-8 subset. One machine and one environment per cart.
 local installLibrary = require("stdlib")
 local parse = require("cartridge")
-local installMemory = not p8native and require("memory")
+local installMemory = require("memory")
 
 local dateFields = {"year","month","day","hour","min","sec"}
 local function boot(machine, code, rom, name, audio, parameter, previousKeys)
@@ -23,28 +23,11 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
     else
         api.sfx, api.music = function() end, function() end
     end
-    if p8native then
-        p8native(api,rom)
-        -- Lua 5.1 limits a C function to fewer than 8000 stack entries.
-        -- Return large reads through Lua so a whole video bank fits.
-        local read = api.peek
-        local function peek(addr,n)
-            if n and n>7900 then
-                return read(addr),read(addr+1),read(addr+2),read(addr+3),
-                       read(addr+4),read(addr+5),read(addr+6),read(addr+7),
-                       peek(addr+8,math.min(n,8192)-8)
-            end
-            return read(addr,n)
-        end
-        api.peek = peek
-    else
-        installMemory(api,machine,rom)
-        installGraphics(api,machine)
-        installText(api,machine)
-    end
+    installMemory(api,machine,rom)
     machine.peek = api.peek
     local ticks = 0
 
+    installGraphics(api,machine)
 
     local function button(state,b)
         if b then return state[b] or false end
@@ -56,6 +39,7 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
     function api.btnp(b) return button(pressed,b) end
 
     installBits(api)
+    installText(api,machine)
     function api.reset()
         api.memset(0x5f00,0,128)
         api.poke(0x5f55,0x60,0x20,128)

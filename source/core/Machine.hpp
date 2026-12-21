@@ -1,17 +1,17 @@
 #pragma once
-
-#include <cstdint>
-#include <string>
+#include "Cartridge.hpp"
+#include "modules/audio/Audio.hpp"
 #include "modules/graphics/Graphics.hpp"
 #include "modules/text/Text.hpp"
+#include "modules/input/Input.hpp"
+#include "modules/math/Math.hpp"
+#include <memory>
 
 struct lua_State;
-
 namespace p8 {
 class Machine {
 public:
-    explicit Machine(void (*installAudio)(lua_State*) = nullptr,
-                     void (*writeAudio)(int,uint8_t) = nullptr);
+    explicit Machine(Audio* device = nullptr);
     ~Machine();
     Machine(const Machine&) = delete;
     Machine& operator=(const Machine&) = delete;
@@ -19,20 +19,28 @@ public:
     bool load(const std::string& runtimeDir, const std::string& cartPath,
               const std::string& sourcePath = "", int seed = 0);
     bool step(unsigned mask);
-    void pixels(uint8_t* screen, uint8_t* palette);
-    uint8_t peek(unsigned address);
-    int hz() const;
+    const uint8_t* screen() { return memory.screen(); }
+    uint8_t peek(unsigned address) const { return memory.read(address); }
+    int hz() const { return rateHz; }
     int memoryKiB() const;
-
     std::string error, stopped;
     double updateSeconds = 0, drawSeconds = 0;
 
 private:
+    std::unique_ptr<Audio> headless;
+    Audio& audio;
+    Cartridge cartridge;
     Memory memory;
     Graphics graphics{memory};
     Text text{graphics};
-    static int install(lua_State*);
+    Input input;
+    Math math;
     lua_State* L;
+    std::string environment;
+    int seed=0, rateHz=30;
+    bool restart=false;
+    bool boot(unsigned mask);
     bool check(int status);
+    bool call(const char* callback);
 };
 }

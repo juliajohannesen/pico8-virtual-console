@@ -1,11 +1,7 @@
 #include "Display.hpp"
 #include "core/Machine.hpp"
 #include "core/Scheduler.hpp"
-extern "C" {
-#include <lua.h>
-#include <lauxlib.h>
-}
-#include "audio/ndsp.hpp"
+#include "AudioDevice.hpp"
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -22,11 +18,8 @@ unsigned buttons(u32 keys) {
 
 void run() {
     auto display = std::make_unique<p8::Display>();
-    auto machine = std::make_unique<p8::Machine>(p8::install,[](int a,uint8_t value) {
-        LightLock_Lock(&p8::lock);
-        p8::mixer.write(a,value);
-        LightLock_Unlock(&p8::lock);
-    });
+    auto audio = std::make_unique<p8::AudioDevice>();
+    auto machine = std::make_unique<p8::Machine>(audio.get());
     if (!display->init()) machine->error = "Display initialization failed";
     else machine->load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src");
     bool stats = false, refresh = true, first = true;
@@ -38,7 +31,6 @@ void run() {
         u32 down = hidKeysDown();
         if (down & KEY_START) break;
         if (!machine->error.empty()) {
-            if (refresh) p8::shutdown();
             if ((down&KEY_UP) && scroll) --scroll;
             if (down&KEY_DOWN) ++scroll;
             if (refresh || (down&(KEY_UP|KEY_DOWN))) {
@@ -93,9 +85,9 @@ void run() {
                     (machine->updateSeconds-update)*1000/std::max(1u,ticks),
                     (machine->drawSeconds-draw)*1000/std::max(1u,ticks),
                     upload*1000/std::max(1u,uploads),wait*1000/frames,timer.discarded*1000,
-                    machine->memoryKiB(),unsigned(p8::underruns.load()));
+                    machine->memoryKiB(),unsigned(audio->underruns.load()));
             } else std::printf("PICO-8 Virtual Console\n\nD-pad: move   B: O   A: X\n");
-            if (p8::attempted && !p8::samples) std::printf("Audio unavailable: check dspfirm.cdc\n");
+            if (audio->unavailable()) std::printf("Audio unavailable: check dspfirm.cdc\n");
             std::printf("\nY: stats    START: exit");
             refresh=false;
             start=current;
@@ -105,7 +97,6 @@ void run() {
             draw=machine->drawSeconds;
         }
     }
-    p8::shutdown();
 }
 }
 

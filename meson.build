@@ -154,6 +154,11 @@ endif
 
 # Both frontends run the same interpreter API and cartridge implementation.
 core = files(
+    'source/core/Cartridge.cpp', 'source/core/Cartridge.hpp',
+    'source/modules/input/Input.hpp', 'source/modules/input/wrap_input.cpp',
+    'source/modules/math/Math.hpp', 'source/modules/math/wrap_math.cpp',
+    'source/modules/audio/Audio.hpp', 'source/modules/audio/wrap_audio.cpp',
+    'runtime/audio/mixer.hpp',
     'source/modules/memory/Memory.hpp', 'source/modules/memory/Memory.cpp',
     'source/modules/memory/wrap_memory.cpp', 'source/modules/graphics/Graphics.hpp',
     'source/modules/graphics/Graphics.cpp', 'source/modules/graphics/wrap_graphics.cpp',
@@ -170,12 +175,11 @@ host = executable('native-host', core, 'platform/host/main.cpp',
 native = custom_target('native',
     input: files('aux/ctr/CMakeLists.txt', 'aux/ctr/icon.py',
                  'platform/ctr/main.cpp', 'platform/ctr/Display.cpp', 'platform/ctr/Display.hpp',
-                 'runtime/audio/mixer.hpp', 'runtime/audio/ndsp.hpp') + core,
+                 'platform/ctr/AudioDevice.cpp', 'platform/ctr/AudioDevice.hpp') + core,
     output: ['p8vc.elf', 'p8vc-assets.tar'],
     command: [find_program('aux/ctr/build.sh'), '@PRIVATE_DIR@', '@OUTPUT0@', '@OUTPUT1@', '@INPUT@'],
     console: true)
-native_runtime = ['runtime/diagnostics.lua', 'runtime/pico.lua', 'runtime/stdlib.lua',
-    'runtime/bits.lua', 'runtime/cartridge.lua']
+native_runtime = ['runtime/diagnostics.lua', 'runtime/stdlib.lua', 'runtime/environment.lua']
 custom_target('native-game', input: native_runtime + [selected_cart],
     output: 'p8vc-native.3dsx',
     command: [find_program('aux/3dsx/build.sh'), native[0], native[1], '@OUTPUT@', 'P8VC Native', '@INPUT@'],

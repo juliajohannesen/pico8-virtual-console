@@ -25,9 +25,12 @@ void Display::upload(Machine& machine) {
     0xbe1250ff, 0xff6c24ff, 0xa8e72eff, 0x00b543ff,
     0x065ab5ff, 0x754665ff, 0xff6e59ff, 0xff9d81ff,
     };
-    machine.pixels(screen,palette);
+    auto screen=machine.screen();
     uint32_t mapped[16];
-    for (int i=0;i<16;++i) mapped[i] = colors[(palette[i]&15) + (palette[i]&128 ? 16 : 0)];
+    for (int i=0;i<16;++i) {
+        uint8_t index=machine.peek(0x5f10+i);
+        mapped[i]=colors[(index&15)+(index&128 ? 16 : 0)];
+    }
     auto pixels = static_cast<uint32_t*>(texture.data);
     // The GPU stores 8x8 tiles in Morton order. Each byte holds two adjacent pixels.
     for (unsigned y=0;y<128;++y) {

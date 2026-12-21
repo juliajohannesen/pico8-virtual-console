@@ -4,6 +4,7 @@
 
 struct lua_State;
 namespace p8 {
+class Audio;
 class Memory {
     std::array<uint8_t,65536> ram{};
     uint8_t* sprites = ram.data();
@@ -20,7 +21,7 @@ public:
     Memory(const Memory&) = delete;
     Memory& operator=(const Memory&) = delete;
     std::array<uint8_t,0x4300> rom{};
-    void (*audioWrite)(int,uint8_t) = nullptr;
+    Audio* audio = nullptr;
     void reset();
     uint8_t read(int address) const {
         uint16_t a = address;

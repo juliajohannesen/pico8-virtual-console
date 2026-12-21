@@ -1,4 +1,5 @@
 #include "Memory.hpp"
+#include "modules/audio/Audio.hpp"
 #include <algorithm>
 
 namespace p8 {
@@ -28,7 +29,7 @@ void Memory::write(int address, int value) {
     uint16_t a = address;
     resolve(a) = value;
     if ((a>=0x3100 && a<0x4300) || (a>=0x5f40 && a<=0x5f43)) {
-        if (audioWrite) audioWrite(a,value);
+        if (audio) audio->write(a,value);
     } else if (a>=0x5f54 && a<=0x5f56) remap();
 }
 

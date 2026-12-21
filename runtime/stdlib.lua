@@ -188,6 +188,6 @@ local functions = {
 }
 
 return function(api)
-    for name, fn in pairs(functions) do api[name]=fn end
-    random(api)
+    for name, fn in pairs(functions) do api[name]=api[name] or fn end
+    if not api.rnd then random(api) end
 end

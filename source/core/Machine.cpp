@@ -1,6 +1,6 @@
 #include "Machine.hpp"
-#include <algorithm>
 #include <chrono>
+#include <ctime>
 extern "C" {
 #include <lua.h>
 #include <lualib.h>
@@ -12,149 +12,126 @@ extern "C" {
 
 namespace p8 {
 namespace {
-int seconds(lua_State* L) {
+double seconds() {
 #ifdef __3DS__
-    lua_pushnumber(L, double(svcGetSystemTick()) / SYSCLOCK_ARM11);
+    return double(svcGetSystemTick()) / SYSCLOCK_ARM11;
 #else
     using namespace std::chrono;
-    lua_pushnumber(L, duration<double>(steady_clock::now().time_since_epoch()).count());
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
 #endif
-    return 1;
 }
 
-// Trusted adapter for the existing Lua modules. Never pass host globals
-// into the cartridge environment built by pico.lua.
-constexpr char bootstrap[] = R"lua(
-local dir, path, original, seed, clock = ...
-package.path = dir.."/?.lua"
-local diagnostics = require("diagnostics")
-local loadcart = require("pico")
-local function read(file)
-    local f = assert(io.open(file, "rb"))
-    local text, err = f:read("*a")
-    f:close()
-    return assert(text, err)
-end
-local text = read(path)
-local name, source = path:match("[^/]+$"), text
-if original ~= "" then
-    name, source = read(original):match("^([^\n]+)\n(.*)$")
-    assert(name, "invalid source map")
-end
-local function describe(err)
-    if type(err) ~= "table" then err = diagnostics.capture(err) end
-    return table.concat(diagnostics.format(err,name,source),"\n")
-end
-local ok,cart = xpcall(function()
-    return loadcart(text, "game.p8", p8audio, diagnostics.capture, seed)
-end,describe)
-if not ok then error(cart,0) end
-cart.profile = {clock=clock, ticks=0, draws=0, skips=0, update=0, draw=0}
-return describe,cart
-)lua";
-
-// Keep the error handler and live cartridge rooted on the main stack.
-constexpr int handler = 1, cart = 2;
-double number(lua_State* L, int table, const char* key) {
-    lua_getfield(L,table,key);
-    double value = lua_tonumber(L,-1);
-    lua_pop(L,1);
-    return value;
-}
+// Values returned by the trusted bootstrap stay rooted on the main stack.
+constexpr int handler=1, control=2, api=3;
 }
 
-int Machine::install(lua_State* L) {
-    auto& self = *static_cast<Machine*>(lua_touserdata(L,lua_upvalueindex(1)));
-    auto& m = self.memory;
-    m.rom.fill(0);
-    lua_pushnil(L);
-    while (lua_next(L,2)) {
-        unsigned a = lua_tointeger(L,-2);
-        if (a<m.rom.size()) m.rom[a] = lua_tointeger(L,-1);
-        lua_pop(L,1);
-    }
-    lua_settop(L,1);
-    m.reset();
-    self.graphics.reset();
-    installMemory(L,m);
-    self.text.install(L);
-    installGraphics(L,self.graphics);
-    return 0;
-}
-
-Machine::Machine(void (*installAudio)(lua_State*), void (*writeAudio)(int,uint8_t)) : L(luaL_newstate()) {
-    if (!L) { error = "Could not allocate Lua state"; return; }
-    memory.audioWrite = writeAudio;
+Machine::Machine(Audio* device)
+    : headless(device ? nullptr : new Audio), audio(device ? *device : *headless), L(luaL_newstate()) {
+    if (!L) { error="Could not allocate Lua state"; return; }
     luaL_openlibs(L);
-    lua_pushlightuserdata(L,this);
-    lua_pushcclosure(L,install,1);
-    lua_setglobal(L,"p8native");
-    if (installAudio) installAudio(L);
+    memory.audio=&audio;
 }
-
-Machine::~Machine() {
-    if (L) lua_close(L);
-}
+Machine::~Machine() { if (L) lua_close(L); }
 
 bool Machine::check(int status) {
-    if (status == 0) return true;
-    const char* message = lua_tostring(L,-1);
-    error = message ? message : "Unknown Lua error";
+    if (!status) return true;
+    audio.silence();
+    if (lua_gettop(L)>api && lua_rawequal(L,-1,control)) {
+        lua_pop(L,1);
+        lua_getfield(L,control,"stopped");
+        const char* message=lua_tostring(L,-1);
+        if (message) stopped=*message ? message : "Stopped";
+        else restart=true;
+        lua_pop(L,1);
+        return true;
+    }
+    const char* message=lua_tostring(L,-1);
+    error=message ? message : "Unknown Lua error";
     lua_pop(L,1);
     return false;
 }
 
-bool Machine::load(const std::string& dir, const std::string& path,
-                   const std::string& original, int seed) {
+bool Machine::load(const std::string& dir,const std::string& path,
+                   const std::string& original,int initialSeed) {
     if (!L) return false;
     lua_settop(L,0);
+    audio.silence();
     error.clear();
     stopped.clear();
-    updateSeconds = drawSeconds = 0;
-    if (!check(luaL_loadbuffer(L,bootstrap,sizeof(bootstrap)-1,"@bootstrap"))) return false;
-    lua_pushstring(L,dir.c_str());
-    lua_pushstring(L,path.c_str());
-    lua_pushstring(L,original.c_str());
-    if (seed) lua_pushinteger(L,seed);
-    else lua_pushnil(L);
-    lua_pushcfunction(L,seconds);
-    return check(lua_pcall(L,5,2,0));
+    restart=false;
+    seed=initialSeed;
+    updateSeconds=drawSeconds=0;
+    environment=dir;
+    return cartridge.load(path,original,memory,error) && boot(0);
+}
+
+bool Machine::boot(unsigned mask) {
+    if (restart) {
+        lua_getfield(L,control,"restart");
+        lua_replace(L,1);
+        lua_settop(L,1);
+    } else lua_pushliteral(L,"");
+    restart=false;
+    rateHz=30;
+    memory.reset();
+    graphics.reset();
+    input.reset(mask);
+    audio.reset(memory.rom.data());
+
+    if (!check(luaL_loadfile(L,(environment+"/environment.lua").c_str()))) return false;
+    lua_insert(L,1);
+    lua_pushstring(L,environment.c_str());
+    lua_pushstring(L,cartridge.name.c_str());
+    lua_pushlstring(L,cartridge.source.data(),cartridge.source.size());
+    lua_pushvalue(L,2);
+    lua_remove(L,2);
+    lua_createtable(L,0,128);
+    installMemory(L,memory);
+    installGraphics(L,graphics);
+    input.install(L);
+    audio.install(L);
+    math.install(L);
+    if (seed) lua_pushinteger(L,seed); else lua_pushnil(L);
+    if (!check(lua_pcall(L,6,3,0))) return false;
+    text.install(L);
+
+    if (!call("cls")) return false;
+    if (!check(luaL_loadbuffer(L,cartridge.code.data(),cartridge.code.size(),"@game.p8"))) return false;
+    lua_pushvalue(L,api);
+    lua_setfenv(L,-2);
+    if (!check(lua_pcall(L,0,0,handler)) || restart || !stopped.empty()) return error.empty();
+    lua_getfield(L,api,"_update60");
+    if (lua_toboolean(L,-1)) rateHz=60;
+    lua_pop(L,1);
+    lua_pushinteger(L,rateHz);
+    lua_setfield(L,control,"hz");
+    return call("_init");
+}
+
+bool Machine::call(const char* callback) {
+    lua_getfield(L,api,callback);
+    if (lua_isnil(L,-1)) { lua_pop(L,1); return true; }
+    return check(lua_pcall(L,0,0,handler));
 }
 
 bool Machine::step(unsigned mask) {
     if (!error.empty()) return false;
-    lua_getfield(L,cart,"step");
-    lua_createtable(L,5,1);
-    for (int i=0; i<6; ++i) {
-        lua_pushboolean(L,(mask >> i) & 1);
-        lua_rawseti(L,-2,i);
-    }
-    if (!check(lua_pcall(L,1,0,handler))) return false;
-    lua_getfield(L,cart,"profile");
-    updateSeconds = number(L,-1,"update");
-    drawSeconds = number(L,-1,"draw");
-    lua_pop(L,1);
-    lua_getfield(L,cart,"stopped");
-    const char* message = lua_tostring(L,-1);
-    stopped = message ? message : "";
-    lua_pop(L,1);
+    if (restart) return boot(mask);
+    if (!stopped.empty()) return true;
+    input.advance(mask,rateHz,memory.read(0x5f5c),memory.read(0x5f5d));
+    lua_pushnumber(L,double(std::clock())/CLOCKS_PER_SEC);
+    lua_setfield(L,control,"started");
+    double begin=seconds();
+    if (!call(rateHz==60 ? "_update60" : "_update")) return false;
+    double mid=seconds();
+    updateSeconds+=mid-begin;
+    if (!restart && stopped.empty() && !call("_draw")) return false;
+    drawSeconds+=seconds()-mid;
+    audio.tick(rateHz);
     return true;
-}
-
-int Machine::hz() const {
-    return L && lua_gettop(L)>=cart ? int(number(L,cart,"hz")) : 30;
 }
 
 int Machine::memoryKiB() const {
     return L ? lua_gc(L,LUA_GCCOUNT,0) : 0;
-}
-
-uint8_t Machine::peek(unsigned address) {
-    return memory.read(address);
-}
-
-void Machine::pixels(uint8_t* screen, uint8_t* palette) {
-    std::copy_n(memory.screen(),8192,screen);
-    for (int i=0;i<16;++i) palette[i] = memory.read(0x5f10+i);
 }
 }
