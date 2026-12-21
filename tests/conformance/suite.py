@@ -64,6 +64,12 @@ def probes():
         pattern(speed, notes)
     cases.append(('chord', 4, position, 30*8*TICK))
     pattern(8, *[[(p, i, 3, 0)]*30+[(0, 0, 0, 0)]*2 for i, p in enumerate((21, 25, 28, 33))])
+    # Begin after a rest and hold through the transition to the next pattern.
+    # Measure short windows separately so a shifted beat cannot average out.
+    pattern(8, [(33, 0, 7, 0)]*5 + [(33, 0, 0, 0)]*3 + [(33, 7, 7, 0)]*24)
+    for i in range(48):
+        cases.append(('phaser-beat', i, position+(i-24)*8*TICK, 8*TICK))
+    pattern(8, [(33, 7, 7, 0)]*24 + [(0, 0, 0, 0)]*8)
     marker()
     patterns[-1] = '04' + patterns[-1][2:]
     cart = ['pico-8 cartridge // http://www.pico-8.com', 'version 42', '__lua__',
@@ -176,7 +182,8 @@ def compare(cases, reference, mixer):
 # These guard the current 0.2.7 comparison, including known inaccuracies.
 LIMITS = {
     'noise': (.99, .96, 1.5),
-    'phaser': (.98, .95, 9),
+    'phaser': (.995, .99, .3),
+    'phaser-beat': (.995, .99, .3),
     'slide': (.91, .88, .5),
     'drop': (.93, .91, .5),
     'fade-in': (.98, .97, 1.5),

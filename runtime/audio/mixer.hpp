@@ -12,6 +12,15 @@ struct Voice {
     int sound = -1, note = 0, elapsed = 0, remaining = -1;
     bool music = false, released = false;
     float phase = 0, detuned = 0, noise = 0;
+
+    // Adjacent music patterns share the channel's oscillators even if
+    // the preceding SFX ended on exactly the pattern boundary.
+    void nextPattern() {
+        Voice idle;
+        idle.phase = phase;
+        idle.detuned = detuned;
+        *this = idle;
+    }
 };
 
 class Mixer {
@@ -43,15 +52,18 @@ class Mixer {
         int longest = 0;
         for (int i=0; i<4; ++i) {
             auto& v = voices[i];
-            if (v.music) v = {};
             int entry = ram[id*4+i];
-            if (entry & 64) continue;
+            if (entry & 64) {
+                if (v.music) v = {};
+                continue;
+            }
             int n = entry & 63;
             const auto* s = sound(n);
             int samples = length(s)*duration(s);
             longest = std::max(longest,samples);
             if (!patternLeft && !loops(s)) patternLeft = samples;
-            v = {};
+            if (v.music) v.nextPattern();
+            else v = {};
             v.sound = n;
             v.music = true;
         }
@@ -105,6 +117,7 @@ class Mixer {
         float p = v.phase;
         v.phase += step;
         if (v.phase>=1) v.phase -= 1;
+        if (instrument<6) v.detuned = v.phase;
         switch (instrument) {
             case 0: return triangle(p);
             case 1: return p<0.875f ? p*(2/0.875f)-1 : 15-16*p;
@@ -115,7 +128,10 @@ class Mixer {
                 // Organ has two unequal triangular peaks per cycle.
                 return p<0.5f ? triangle(2*p)*(2.0f/3)
                               : triangle(2*p-1)*(4.0f/9)-2.0f/9;
-            case 6: return noise(v,step);
+            case 6:
+                // A phaser immediately following noise starts one tick behind.
+                if (v.elapsed%tick==0) v.detuned = p;
+                return noise(v,step);
             default:
                 float second = v.detuned;
                 v.detuned += std::floor(step*(65536-512))/65536;
@@ -150,12 +166,19 @@ class Mixer {
         } else if (effect==3) step *= 1-t;
         else if (effect==4) volume *= t;
         else if (effect==5) volume *= 1-t;
-        float value = wave(v,(lo>>6)|((hi&1)<<2),step)*volume;
+        float value = 0;
+        // A silent row resets only the main oscillator. Slides can still
+        // sound while moving towards a zero-volume destination.
+        if ((hi&14)==0 && effect!=1) v.phase = 0;
+        else value = wave(v,(lo>>6)|((hi&1)<<2),step)*volume;
         if (++v.elapsed>=size) {
             v.elapsed = 0;
             ++v.note;
             if (!v.released && loops(s) && v.note==s[67]) v.note = s[66];
-            if ((v.remaining>0 && --v.remaining==0) || v.note>=length(s)) v = {};
+            if ((v.remaining>0 && --v.remaining==0) || v.note>=length(s)) {
+                // advancePattern runs after this sample and owns the handoff.
+                if (!v.music || patternLeft!=1) v = {};
+            }
         }
         return value;
     }

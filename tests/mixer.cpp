@@ -94,7 +94,35 @@ static void checkNoise(int pitch, double level, double correlation) {
     assert(std::abs(lag/power-correlation)<0.035);
 }
 
+static void checkPhaserContinuity() {
+    Mixer m;
+    std::fill_n(m.ram.begin(),256,64);
+    m.ram[0]=0;
+    m.ram[4]=1;
+    auto first=m.ram.data()+256;
+    auto second=first+68;
+    first[65]=second[65]=1;
+    first[66]=3;
+    first[0]=33; first[1]=14; // triangle, then a rest
+    first[4]=second[0]=33 | (3<<6);
+    first[5]=second[1]=15; // phaser
+    m.music(0);
+    render(m,2*tick);
+    auto& v=m.voices[0];
+    assert(v.phase==0 && v.detuned==(1307*tick%65536)/65536.0f);
+    render(m,tick);
+    assert(m.currentPattern()==1 && v.note==0);
+    assert(v.phase==(1307*tick%65536)/65536.0f);
+    assert(v.detuned==((1307+1296)*tick%65536)/65536.0f);
+
+    first[4]=33 | (2<<6); // noise leaves the second oscillator one tick behind
+    m.music(0);
+    render(m,3*tick);
+    assert(v.phase==(1307*tick%65536)/65536.0f && v.detuned==0);
+}
+
 int main(int argc,char** argv) {
+    checkPhaserContinuity();
     checkNoise(0,0.40,0.978);
     checkNoise(33,0.49,0.845);
     checkNoise(63,0.87,0.045);
