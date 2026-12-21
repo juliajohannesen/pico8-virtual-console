@@ -1,6 +1,6 @@
 """Check packaged banners with python3 tests/cia_banner.py BUILD_DIR after
 building cia and runtime-cia. No devkitpro or external unpacker required.
-Add --previews with Pillow installed to check stereo PNGs and render full views.
+Pillow enables packaged-icon checks. Add --previews to render full stereo views.
 """
 import argparse
 from collections import defaultdict
@@ -46,7 +46,7 @@ def lz11(data):
     return bytes(out)
 
 
-def extract_banner(cia):
+def extract_exefs(cia):
     # Our unencrypted single-content CIA. Locate ExeFS through the NCCH
     # header, so finding an unrelated CBMD magic string cannot pass.
     ncch = sum((u32(cia, off) + 63) & ~63 for off in (0, 8, 12, 16))
@@ -58,6 +58,11 @@ def extract_banner(cia):
         start = exefs + 512 + offset
         entries[name.rstrip(b"\0")] = cia[start:start + length]
     assert u32(entries[b"icon"], 0x2028) & 4  # SMDH allow3d
+    return entries
+
+
+def extract_banner(cia):
+    entries = extract_exefs(cia)
     banner = entries[b"banner"]
     assert banner[:4] == b"CBMD"
     slots = {i: pos for i, pos in enumerate(struct.unpack_from("<14I", banner, 8)) if pos}
@@ -72,6 +77,27 @@ def extract_banner(cia):
 
 def extract_slots(cia):
     return extract_banner(cia)[0]
+
+
+def check_icon(cia, source_png):
+    """The packaged RGB565 icon must retain the exact official VC frame."""
+    from PIL import Image
+
+    smdh = extract_exefs(cia)[b"icon"]
+    assert smdh[:4] == b"SMDH" and len(smdh) == 0x36C0
+    with Image.open(source_png) as source:
+        pixels = source.convert("RGB").load()
+    for y in range(48):
+        for x in range(48):
+            if not (x < 4 or x >= 44 or y < 4 or y >= 44):
+                continue
+            tile = (y // 8 * 6 + x // 8) * 64
+            morton = sum((((x >> bit) & 1) + 2 * ((y >> bit) & 1)) << (2 * bit)
+                         for bit in range(3))
+            actual, = struct.unpack_from("<H", smdh, 0x24C0 + 2 * (tile + morton))
+            r, g, b = pixels[x, y]
+            expected = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+            assert actual == expected, f"VC icon frame changed at {x},{y}"
 
 
 def check_capture(directory):
@@ -688,7 +714,9 @@ if __name__ == "__main__":
     directory = args.directory
     stereo = None
     for name in ("game", "runtime"):
-        slots, cwav = extract_banner((directory / f"p8vc-{name}.cia").read_bytes())
+        cia = (directory / f"p8vc-{name}.cia").read_bytes()
+        check_icon(cia, directory / f"{name}-icon.png")
+        slots, cwav = extract_banner(cia)
         model = slots[0]
         assert model == (directory / f"{name}-banner.cgfx").read_bytes()
         if (directory / f"{name}-banner-ue.cgfx").exists():

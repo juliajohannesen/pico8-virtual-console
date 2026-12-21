@@ -15,9 +15,9 @@ from pico_cart import CartFormat, read_cart
 from pico_defs import from_p8str, k_palette, mem_sprite_addr
 
 try:
-    from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageStat
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageStat
 except ImportError:  # Metadata generation still works without Pillow.
-    Image = ImageChops = ImageDraw = ImageEnhance = ImageFilter = ImageStat = None
+    Image = ImageDraw = ImageEnhance = ImageFilter = ImageStat = None
 
 
 PROFILES = {"game": "P8VC Game", "runtime": "P8VC Starfall"}
@@ -62,35 +62,6 @@ class Presentation:
                    smdh_field(clean(publisher) or "P8VC", 64), caption)
 
 
-def lerp_c(c1, c2, t):
-    t = max(0.0, min(1.0, t))
-    return tuple(int(round(c1[i] + (c2[i] - c1[i]) * t)) for i in range(len(c1)))
-
-
-def make_multi_vgrad(size, stops):
-    w, h = size
-    im = Image.new("RGBA", (1, h))
-    px = []
-    for y in range(h):
-        t = y / max(1, h - 1)
-        col = stops[-1][1]
-        for i in range(len(stops) - 1):
-            t0, c0 = stops[i]
-            t1, c1 = stops[i + 1]
-            if t0 <= t <= t1:
-                col = lerp_c(c0, c1, (t - t0) / max(1e-6, t1 - t0))
-                break
-        px.append(col)
-    im.putdata(px)
-    return im.resize((w, h), Image.Resampling.BILINEAR)
-
-
-def composite_masked(dst, fill_img, mask):
-    layer = fill_img.copy()
-    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), mask))
-    dst.alpha_composite(layer)
-
-
 def crisp_pixel_downsample(img_rgb, size):
     """
     Downsample 128x128 PICO-8 art to (w, h) preserving thin 1px bright strokes on dark backgrounds!
@@ -119,67 +90,15 @@ def crisp_pixel_downsample(img_rgb, size):
 
 
 def render_final_icon(art_img):
-    S = 192
-    im = Image.new("RGBA", (S, S), (32, 36, 48, 255))
-
-    sm = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(sm).rounded_rectangle((3, 3, S - 4, S - 4), radius=24, fill=255)
-    sg = make_multi_vgrad((S, S), [
-        (0.0, (250, 247, 242, 255)),
-        (0.45, (228, 224, 218, 255)),
-        (1.0, (176, 172, 166, 255)),
-    ])
-    composite_masked(im, sg, sm)
-
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((7, 7, S - 8, S - 8), radius=20, outline=(255, 254, 250, 228), width=4)
-    d.rounded_rectangle((3, 3, S - 4, S - 4), radius=24, outline=(82, 80, 94, 232), width=4)
-
-    # Molded tactile cartridge side grip indents
-    for yy in (44, 56, 68):
-        d.line((11, yy, 18, yy), fill=(162, 158, 152, 200), width=3)
-        d.line((S - 19, yy, S - 12, yy), fill=(162, 158, 152, 200), width=3)
-
-    # UPGRADE: Inlaid dark-slate recessed track seating the 5-color PICO-8 enamel jewel pips!
-    d.rounded_rectangle((53, 8, 139, 19), radius=4, fill=(32, 36, 48, 255), outline=(146, 144, 152, 210), width=1)
-    for i, col in enumerate((P8[8], P8[9], P8[10], P8[11], P8[12])):
-        bx = 58 + i * 15
-        d.rectangle((bx, 11, bx + 11, 16), fill=col + (255,))
-
-    # UPGRADE: Sharper molded inner bevel around exact 32x32 artwork window at (8, 6)..(40, 38)
-    ax0, ay0, ax1, ay1 = 32, 24, 160, 152
-    # Crisp 1px bright catchlight bottom/right + dark molded inner top/left shadow bevel
-    d.rounded_rectangle((ax0 - 5, ay0 - 3, ax1 + 7, ay1 + 7), radius=9, fill=(255, 254, 250, 245))
-    d.rounded_rectangle((ax0 - 7, ay0 - 7, ax1 + 4, ay1 + 4), radius=9, fill=(34, 38, 52, 255))
-    d.rounded_rectangle((ax0 - 3, ay0 - 3, ax1 + 3, ay1 + 3), radius=6, fill=(10, 12, 20, 255))
-
-    # UPGRADE: Deeper high-contrast dark slot grooves between the 9 gleaming gold-brass pins!
-    py0, py1 = 160, 180
-    px0, px1 = 29, S - 29
-    d.rounded_rectangle((px0 - 4, py0 - 2, px1 + 4, py1 + 2), radius=4, fill=(22, 25, 36, 255))
-    n = 9
-    step = (px1 - px0) / n
-    for i in range(n):
-        x0 = int(px0 + i * step + 3)
-        x1 = int(px0 + (i + 1) * step - 3)
-        d.rectangle((x0, py0 + 2, x1, py1 - 2), fill=(226, 174, 48, 255))
-        d.rectangle((x0, py0 + 2, x1, py0 + 6), fill=(255, 242, 156, 255))
-        d.rectangle((x0, py1 - 4, x1, py1 - 2), fill=(142, 94, 16, 255))
-
-    icon_1x = im.resize((48, 48), Image.Resampling.LANCZOS).convert("RGB")
-
-    # Single-pass luminance-preserving 4:1 (128->32) crisp artwork composite!
-    scr = crisp_pixel_downsample(art_img, (32, 32)).convert("RGBA")
-    ov = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    od.line((0, 0, 31, 0), fill=(0, 0, 0, 68))
-    od.line((0, 0, 0, 31), fill=(0, 0, 0, 48))
-    od.line((0, 31, 31, 31), fill=(255, 255, 255, 18))
-    scr = Image.alpha_composite(scr, ov)
-    m = Image.new("L", (32, 32), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, 31, 31), radius=1, fill=255)
-    icon_1x.paste(scr.convert("RGB"), (8, 6), m)
-    return icon_1x
+    """Fill the official Virtual Console frame's 40x40 content opening."""
+    icon = Image.new("RGBA", (48, 48), (0, 0, 0, 255))
+    art = crisp_pixel_downsample(art_img, (40, 40)).convert("RGBA")
+    icon.paste(art, (4, 4))
+    frame_path = Path(__file__).with_name("vc-icon-frame.png")
+    with Image.open(frame_path) as source:
+        frame = source.convert("RGBA")
+    # Composite without resampling: the official four-pixel frame is exact.
+    return Image.alpha_composite(icon, frame).convert("RGB")
 
 
 def starfall_emblem(cart):

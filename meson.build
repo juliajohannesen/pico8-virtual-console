@@ -147,7 +147,8 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
         command: [screen_capture, runtime_dir, '@INPUT@', '60', '@OUTPUT@'])
     locale_output = []
     banner_args = []
-    banner_files = files('aux/cia/banner.py', 'aux/cia/banner.cgfx-header')
+    banner_files = files('aux/cia/banner.py', 'aux/cia/banner.cgfx-header',
+                         'aux/cia/vc-icon-frame.png')
     if get_option('vc_candidate')
       locale_output = [name + '-banner-ue.cgfx']
       banner_args = ['--vc-candidate']

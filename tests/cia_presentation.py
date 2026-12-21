@@ -149,6 +149,30 @@ class Artwork(unittest.TestCase):
         self.assertEqual((icon.mode, icon.size), ("RGB", (48, 48)))
         self.assertEqual((banner.mode, banner.size), ("RGB", (256, 128)))
 
+    def test_official_vc_icon_frame(self):
+        from PIL import Image
+
+        frame_path = ROOT / "aux" / "cia" / "vc-icon-frame.png"
+        with Image.open(frame_path) as source:
+            frame = source.convert("RGBA")
+        self.assertEqual(frame.size, (48, 48))
+        red = Image.new("RGB", (128, 128), home.PALETTE[8])
+        blue = Image.new("RGB", (128, 128), home.PALETTE[12])
+        red_icon = home.render_final_icon(red)
+        blue_icon = home.render_final_icon(blue)
+        for y in range(48):
+            for x in range(48):
+                border = x < 4 or x >= 44 or y < 4 or y >= 44
+                self.assertEqual(frame.getpixel((x, y))[3], 255 if border else 0)
+                if border:
+                    expected = frame.getpixel((x, y))[:3]
+                    self.assertEqual(red_icon.getpixel((x, y)), expected)
+                    self.assertEqual(blue_icon.getpixel((x, y)), expected)
+        self.assertEqual(red_icon.crop((4, 4, 44, 44)),
+                         home.crisp_pixel_downsample(red, (40, 40)))
+        self.assertEqual(blue_icon.crop((4, 4, 44, 44)),
+                         home.crisp_pixel_downsample(blue, (40, 40)))
+
     def test_generate_starfall_and_determinism(self):
         from PIL import Image
 
