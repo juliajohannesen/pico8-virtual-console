@@ -5,6 +5,33 @@ An unofficial project to run PICO-8 cartridges on Nintendo 3DS using
 a `.p8` cartridge into a standalone title with its own HOME Menu icon and
 save data.
 
+## Build your own cartridge
+
+After Meson setup, select a trusted text `.p8` cart. Paths can be absolute
+or relative to the project root. Quote paths containing spaces.
+
+```sh
+meson configure build/meson -Dcart=carts/starfall.p8
+meson compile -C build/meson game
+```
+
+The default selection is Starfall. Meson remembers your selection, so after
+editing the cart just repeat the compile command. The separate demo targets
+keep their own cartridges. Copy **only** `build/meson/p8vc-game.3dsx` via
+FTPD to `sdmc:/3ds/p8vc-game/p8vc-game.3dsx` and launch **P8VC Game** from
+HBL. The 3DSX embeds the translated cart and its original Lua source.
+
+- **D-pad**, **B** and **A** map to directions, O and X. **START** exits.
+- **Y** toggles measured frame uploads per second, the cart's target FPS
+  and Lua memory use. Skipped draws during catch-up count only once.
+- Translation errors appear in the build output with the source location.
+  A cart load or execution error freezes the last frame and shows details
+  on the bottom screen. Use **Up/Down** to scroll. Lua errors include the
+  original source line and cart stack when available.
+
+This target accepts text cartridges only. PNG cartridges, multi-file
+`#include` projects and some PICO-8 APIs are still unsupported.
+
 ## Standard library test on 3DS
 
 After setup, run `meson compile -C build/meson stdlib` and copy

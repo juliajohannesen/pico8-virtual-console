@@ -364,13 +364,18 @@ class Parser:
             last.suffix += " end"
 
 
-def transpile(cart):
+def lua_bounds(cart):
     header = re.search(r"(?m)^__lua__\r?\n", cart)
     if not header:
         raise ValueError("1: missing __lua__ section")
     start = header.end()
     section = re.compile(r"(?m)^__\w+__\r?$").search(cart, start)
     end = section.start() if section else len(cart)
+    return start, end
+
+
+def transpile(cart):
+    start, end = lua_bounds(cart)
     lua = Parser(cart[start:end], cart.count("\n", 0, start)+1).render()
     return cart[:start] + lua + cart[end:]
 
@@ -379,9 +384,15 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("source", type=Path)
     cli.add_argument("output", type=Path)
+    cli.add_argument("--debug-source", type=Path, help="save cart name and original code for diagnostics")
     args = cli.parse_args()
     try:
-        result = transpile(args.source.read_bytes().decode("latin1"))
+        source = args.source.read_bytes().decode("latin1")
+        result = transpile(source)
     except ValueError as error:
         cli.exit(1, f"{args.source}:{error}\n")
     args.output.write_bytes(result.encode("latin1"))
+    if args.debug_source:
+        # Keep line numbering intact without duplicating the sprite and audio banks.
+        _, end = lua_bounds(source)
+        args.debug_source.write_bytes(args.source.name.encode() + b"\n" + source[:end].encode("latin1"))

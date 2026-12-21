@@ -1,0 +1,2 @@
+option('cart', type: 'string', value: 'carts/starfall.p8',
+       description: 'Text .p8 cartridge for the game target (absolute or project-relative path)')

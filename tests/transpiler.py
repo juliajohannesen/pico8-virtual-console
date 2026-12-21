@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler"))
@@ -11,6 +12,17 @@ HEADER = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n"
 
 
 class TranspilerTests(unittest.TestCase):
+    def test_debug_source(self):
+        with TemporaryDirectory() as tmp:
+            cart = Path(tmp) / "my cart.p8"
+            out, debug = Path(tmp) / "game.p8", Path(tmp) / "game.src"
+            code = HEADER.encode() + b"x+=1\r\n"
+            cart.write_bytes(code + b"__gfx__\n" + b"0"*128)
+            compiler = Path(__file__).resolve().parents[1] / "compiler" / "p8.py"
+            subprocess.run([sys.executable, compiler, cart, out, "--debug-source", debug], check=True)
+            self.assertEqual(debug.read_bytes(), b"my cart.p8\n" + code)
+            self.assertIn(b"x = x + (1)", out.read_bytes())
+
     def test_cart_boundaries(self):
         gfx = "__gfx__\r\n" + "ff"*64 + "\r\n__label__\r\n00\r\n"
         source = HEADER + "x+=0b101\r\n" + gfx

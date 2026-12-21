@@ -36,9 +36,23 @@ cart = custom_target(
   output: 'starfall.p8',
   command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT@'],
 )
-runtime_files = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/stdlib.lua', 'runtime/bits.lua', 'runtime/text.lua',
+runtime_files = ['runtime/diagnostics.lua', 'runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/stdlib.lua', 'runtime/bits.lua', 'runtime/text.lua',
         'runtime/cartridge.lua', 'runtime/memory.lua', 'runtime/graphics.lua']
-game = runtime_files + [cart]
+selected_cart = custom_target(
+  'game-cart',
+  input: get_option('cart'),
+  output: ['game.p8', 'game.src'],
+  command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT0@', '--debug-source', '@OUTPUT1@'],
+)
+custom_target(
+  'game',
+  input: runtime_files + [selected_cart],
+  output: 'p8vc-game.3dsx',
+  command: [find_program('aux/3dsx/build.sh'), lovepotion[0], lovepotion[2], '@OUTPUT@',
+            'P8VC Game', '@INPUT@'],
+  console: true,
+)
+starfall_files = runtime_files + [cart]
 graphics_cart = custom_target(
   'graphics-cart',
   input: 'carts/graphics.p8',
@@ -86,7 +100,7 @@ custom_target(
 )
 custom_target(
   'runtime',
-  input: game,
+  input: starfall_files,
   output: 'p8vc-runtime.3dsx',
   command: [find_program('aux/3dsx/build.sh'), lovepotion[0], lovepotion[2], '@OUTPUT@', 'P8VC Starfall', '@INPUT@'],
   build_by_default: true,
@@ -95,7 +109,7 @@ custom_target(
 
 custom_target(
   'runtime-cia',
-  input: game,
+  input: starfall_files,
   output: 'p8vc-runtime.cia',
   command: cia_builder + [runtime_spec, 'P8VC Starfall', '@OUTPUT@', '@INPUT@'],
   console: true,
@@ -103,6 +117,7 @@ custom_target(
 
 lua = find_program('lua5.1', 'luajit', required: false)
 if lua.found()
+  test('diagnostics', lua, args: ['tests/diagnostics.lua'], workdir: meson.project_source_root())
   test('graphics', lua, args: ['tests/graphics.lua', graphics_cart], workdir: meson.project_source_root())
   test('memory', lua, args: ['tests/memory.lua'], workdir: meson.project_source_root())
   test('runtime', lua, args: ['tests/runtime.lua', cart], workdir: meson.project_source_root())

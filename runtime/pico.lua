@@ -87,8 +87,12 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
         return ok,...
     end
     function api.coresume(co,...) return resumed(coroutine.resume(co,...)) end
-    local function guarded(fn,...)
-        local ok,err = pcall(fn,...)
+    local function handler(err)
+        if err==control or not machine.capture then return err end
+        return machine.capture(err)
+    end
+    local function guarded(fn)
+        local ok,err = xpcall(fn,handler)
         if not ok then
             if err~=control then error(err,0) end
             if audio then audio.music(-1); audio.sfx(-1) end
@@ -127,14 +131,14 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
         if machine.restart then
             boot(machine,code,rom,name,audio,machine.restart,keys)
         elseif not machine.stopped then
-            guarded(frame,keys,skip_draw)
+            guarded(function() frame(keys,skip_draw) end)
         end
     end
 end
 
-return function(text,name,audio)
+return function(text,name,audio,capture)
     local code,rom = parse(text)
-    local machine = {}
+    local machine = {capture=capture}
     boot(machine,code,rom,name,audio,"")
     return machine
 end

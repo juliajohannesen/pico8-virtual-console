@@ -10,6 +10,10 @@ local palette = {
     0xbe1250ff, 0xff6c24ff, 0xa8e72eff, 0x00b543ff,
     0x065ab5ff, 0x754665ff, 0xff6e59ff, 0xff9d81ff,
 }
+local diagnostics = require("diagnostics")
+local custom = love.filesystem.getInfo("game.p8") ~= nil
+local name, source, failure, scroll = "game.p8", "", nil, 0
+local stats, seconds, frames, fps = false, 0, 0, 0
 local cart, texture
 local mapped = {}
 local demo = love.filesystem.getInfo("graphics.p8") ~= nil
@@ -20,19 +24,48 @@ local elapsed = 0
 local buttons = {dpleft=0, dpright=1, dpup=2, dpdown=3, b=4, a=5}
 local pad, taps = nil, {}
 
+local function failed(err)
+    if type(err)~="table" then err=diagnostics.capture(err) end
+    failure = diagnostics.format(err,name,source)
+    p8audio.music(-1)
+    p8audio.sfx(-1)
+end
+
+local function launch()
+    local path = custom and "game.p8" or libraryTest and "stdlib.p8" or soundTest and "audio.p8"
+        or demo and "graphics.p8" or "starfall.p8"
+    name = path
+    local text = assert(love.filesystem.read(path))
+    if custom then
+        local original = assert(love.filesystem.read("game.src"))
+        name,source = original:match("^([^\n]+)\n(.*)$")
+    else
+        source = text
+    end
+    cart = loadcart(text,path,p8audio,diagnostics.capture)
+end
+
 function love.load()
     pad = love.joystick.getJoysticks()[1]
-    local name = libraryTest and "stdlib.p8" or soundTest and "audio.p8" or demo and "graphics.p8" or "starfall.p8"
-    cart = loadcart(assert(love.filesystem.read(name)),name,p8audio)
+    local ok,err = pcall(launch)
+    if not ok then failed(err) end
 end
 
 function love.gamepadpressed(_, key)
     if key == "start" then love.event.quit() end
+    if failure then
+        if key=="dpup" then scroll=math.max(0,scroll-1) end
+        if key=="dpdown" then scroll=math.max(0,math.min(#failure-8,scroll+1)) end
+        return
+    end
+    if key=="y" then stats=not stats end
     local i = buttons[key]
     if i then taps[i] = true end
 end
 
 function love.update(dt)
+    if failure then return end
+    seconds = seconds+dt
     elapsed = math.min(elapsed+dt, 0.1)
     local period = 1/cart.hz
     if elapsed < period then
@@ -41,11 +74,16 @@ function love.update(dt)
     end
     while elapsed >= period do
         for key,i in pairs(buttons) do taps[i] = taps[i] or pad:isGamepadDown(key) end
-        cart.step(taps, elapsed >= 2*period)
+        local ok,err = pcall(cart.step,taps,elapsed >= 2*period)
+        if not ok then failed(err); return end
         taps = {}
         elapsed = elapsed-period
     end
     audioOK = p8audio.pump()
+    if not cart.stopped then frames=frames+1 end
+    if seconds>=1 then
+        fps,seconds,frames = math.floor(frames/seconds+0.5),0,0
+    end
     if not texture then
         texture = love.graphics.newImage(love.image.newImageData(128,128,"rgba8"))
         texture:setFilter("nearest","nearest")
@@ -58,6 +96,14 @@ function love.update(dt)
 end
 
 function love.draw(screen)
+    if screen=="bottom" and failure then
+        love.graphics.print("CART ERROR",12,8)
+        for i=1,8 do
+            if failure[scroll+i] then love.graphics.print(failure[scroll+i],12,16+i*20) end
+        end
+        love.graphics.print(#failure>8 and "Up/down: scroll   START: exit" or "START: exit",12,210)
+        return
+    end
     if screen == "bottom" and not audioOK then
         love.graphics.print("Audio unavailable", 24, 188)
         love.graphics.print("Check sdmc:/3ds/dspfirm.cdc", 24, 208)
@@ -65,6 +111,15 @@ function love.draw(screen)
     if screen == "bottom" and cart.stopped then
         love.graphics.print(cart.stopped, 24, 70)
         love.graphics.print("START: exit", 24, 122)
+    elseif screen=="bottom" and stats then
+        love.graphics.print("Rendered: "..fps.." FPS",24,36)
+        love.graphics.print("Target: "..cart.hz.." FPS",24,64)
+        love.graphics.print("Lua: "..math.floor(collectgarbage("count")).." KiB",24,92)
+        love.graphics.print("Y: back    START: exit",24,142)
+    elseif screen=="bottom" and custom then
+        love.graphics.print(name:gsub("[^ -~]","?"):sub(1,30),20,36)
+        love.graphics.print("D-pad: move    B: O    A: X",20,82)
+        love.graphics.print("Y: stats    START: exit",20,132)
     elseif screen == "bottom" and libraryTest then
         love.graphics.print("ORRERY", 24, 32)
         love.graphics.print("A: change colors", 24, 70)
