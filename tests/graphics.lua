@@ -7,7 +7,7 @@ require("text")(g,machine)
 
 local function pixel(x,y,c)
     local actual = g.pget(x,y)
-    assert(actual==c, ("at (%d,%d): expected %d, got %d"):format(x,y,c,actual))
+    assert(actual==c, string.format("at (%d,%d): expected %d, got %d",x,y,c,actual))
 end
 g.cls()
 g.line()

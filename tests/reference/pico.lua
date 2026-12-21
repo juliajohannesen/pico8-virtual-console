@@ -105,8 +105,13 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
 
     local update
     guarded(function()
-        local chunk = assert(loadstring(code, "@" .. name))
-        setfenv(chunk, api)
+        local chunk
+        if loadstring and setfenv then
+            chunk = assert(loadstring(code, "@" .. name))
+            setfenv(chunk, api)
+        else
+            chunk = assert(load(code, "@" .. name, "t", api))
+        end
         api.cls()
         chunk()
         update = api._update60 or api._update

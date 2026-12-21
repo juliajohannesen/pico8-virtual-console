@@ -1,10 +1,10 @@
 __lua__
--- This cart is already in the Lua 5.1 subset consumed by native-host.
+-- Exercises PICO-8 builtins and fixed-point behavior under native-host/z8lua.
 assert(not io and not os and not debug and not require and not loadstring)
 assert(not p8audio and not p8native)
-assert(band(7,3)==3 and bxor(5,6)==3 and bnot(0)==-1/65536)
+assert(band(7,3)==3 and bxor(5,6)==3 and bnot(0)==0xffff.ffff)
 assert(shr(-2,1)==-1 and lshr(-2,1)==32767)
-assert(rotl(-32768,1)==1/65536 and rotr(1/65536,1)==-32768)
+assert(rotl(-32768,1)==0x0.0001 and rotr(0x0.0001,1)==-32768)
 assert(sin(.25)==-1 and cos(.5)==-1 and atan2(0,1)==.75)
 assert(mid(9,2,3)==3 and flr(-.1)==-1 and sqrt(-1)==0)
 srand(77)

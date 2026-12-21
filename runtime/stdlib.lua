@@ -1,14 +1,12 @@
 -- Public cart functions. No references to host library tables leave this module.
-local floor, max = math.floor, math.max
-local scale = 65536
+local removed = setmetatable({}, {__mode="k"})
+local native = type(flr)=="function" and type(tostr)=="function"
 
 local function add(list, value, index)
     if index then table.insert(list,index,value) else list[#list+1] = value end
     return value
 end
 
--- Each iterator observes removals independently, including equal neighbours.
-local removed = setmetatable({}, {__mode="k"})
 local function deli(list,index)
     index = index or #list
     if index>=1 and index<=#list then
@@ -49,15 +47,22 @@ local function pack(...)
     return {n=select("#",...), ...}
 end
 
+local function sub(s,first,last)
+    if last~=nil and type(last)~="number" then last=first end
+    return string.sub(s,first,last)
+end
+
+-- Double-number fallbacks used by the host reference harness and by Lua 5.1
+-- hosts. z8lua provides the PICO-8 builtins natively and skips these.
+local scale = 65536
 local function signed(n, modulus)
     return (n+modulus/2)%modulus-modulus/2
 end
 local function flags(f)
     if f==true then return 1 end
-    return floor(f or 0)
+    return math.floor(f or 0)
 end
-
-local function tostr(...)
+local function fallback_tostr(...)
     if select("#",...)==0 then return "" end
     local value, mode = ...
     local kind = type(value)
@@ -66,91 +71,111 @@ local function tostr(...)
     local f = flags(mode)%4
     if f==0 then
         if value==0 then return "0" end
-        return (string.format("%.4f",value):gsub("%.?0+$",""))
+        return (string.gsub(string.format("%.4f",value),"%.?0+$",""))
     end
-    local bits = floor(value*scale)
+    local bits = math.floor(value*scale)
     if f==2 then return string.format("%.0f",signed(bits,4294967296)) end
     return string.format(f==1 and "0x%04x.%04x" or "0x%04x%04x",
-                         floor(bits/scale)%scale,bits%scale)
+                         math.floor(bits/scale)%scale,bits%scale)
 end
-
-local function number(value, f)
+local function fallback_number(value, f)
     if type(value)=="number" then return value end
     if type(value)~="string" then return nil end
     if f%2==1 then
-        local digits = value:gsub("[^%x]","0")
-        return tonumber(digits:sub(-8),16)
+        local digits = string.gsub(value,"[^%x]","0")
+        return tonumber(string.sub(digits,-8),16)
     end
-    local sign, prefix, whole, frac = value:match("^%s*([+-]?)0([bBxX])(%x+)%.?(%x*)%s*$")
+    local sign, prefix, whole, frac = string.match(value,"^%s*([+-]?)0([bBxX])(%x+)%.?(%x*)%s*$")
     if not prefix then return tonumber(value) end
-    local base = prefix:lower()=="x" and 16 or 2
-    if base==2 and (whole..frac):find("[^01]") then return nil end
+    local base = string.lower(prefix)=="x" and 16 or 2
+    if base==2 and string.find(whole..frac,"[^01]") then return nil end
     local digits = base==2 and 16 or 4
-    local n = tonumber(whole:sub(-digits),base)
-    frac = frac:sub(1,digits)
+    local n = tonumber(string.sub(whole,-digits),base)
+    frac = string.sub(frac,1,digits)
     if #frac>0 then n=n+tonumber(frac,base)/base^#frac end
     return sign=="-" and -n or n
 end
-
-local function tonum(value, mode)
+local function fallback_tonum(value, mode)
     local f = flags(mode)
-    local n = number(value,f)
+    local n = fallback_number(value,f)
     if not n then
-        if floor(f/4)%2==1 then return 0 end
+        if math.floor(f/4)%2==1 then return 0 end
         return
     end
-    if floor(f/2)%2==1 then return signed(floor(n),4294967296)/scale end
+    if math.floor(f/2)%2==1 then return signed(math.floor(n),4294967296)/scale end
     return signed(n,scale)
 end
-
-local function split(str, sep, convert)
+local function fallback_split(str, sep, convert)
     local out = {}
     local function push(s)
         local n
-        if convert~=false then n=tonum(s) end
+        if convert~=false then n=fallback_tonum(s) end
         out[#out+1] = n or s
     end
     sep = sep or ","
     if sep=="" or type(sep)=="number" then
-        local width = sep=="" and 1 or max(1,floor(sep))
-        for i=1,#str,width do push(str:sub(i,i+width-1)) end
+        local width = sep=="" and 1 or math.max(1,math.floor(sep))
+        for i=1,#str,width do push(string.sub(str,i,i+width-1)) end
     else
         local pos = 1
         while true do
-            local a,b = str:find(sep,pos,true)
-            if not a then push(str:sub(pos)); break end
-            push(str:sub(pos,a-1))
+            local a,b = string.find(str,sep,pos,true)
+            if not a then push(string.sub(str,pos)); break end
+            push(string.sub(str,pos,a-1))
             pos = b+1
         end
     end
     return out
 end
-
-local function sub(s,first,last)
-    if last~=nil and type(last)~="number" then last=first end
-    return string.sub(s,first,last)
-end
-local function ord(s,index,n)
+local function fallback_ord(s,index,n)
     index = index or 1
     if type(s)~="string" or index<1 or index>#s then return nil end
     return string.byte(s,index,index+(n or 1)-1)
 end
-local function chr(...)
+local function fallback_chr(...)
     local chars = {}
-    for i=1,select("#",...) do chars[i]=string.char(floor(select(i,...))%256) end
+    for i=1,select("#",...) do chars[i]=string.char(math.floor(select(i,...))%256) end
     return table.concat(chars)
 end
 
 local functions = {
     add=add, del=del, deli=deli, count=count, all=all, foreach=foreach,
-    pairs=pairs, ipairs=ipairs, next=next, pack=pack, unpack=unpack, select=select,
+    pairs=pairs, ipairs=ipairs, next=next, pack=pack,
+    unpack=table.unpack or unpack, select=select,
     type=type, setmetatable=setmetatable, rawget=rawget, rawset=rawset, rawequal=rawequal,
     getmetatable=function(t) if type(t)=="table" then return getmetatable(t) end end,
     rawlen=rawlen or function(t) return #t end,
-    sub=sub, split=split, tostr=tostr, tonum=tonum, chr=chr, ord=ord,
+    sub=sub,
+    split=native and split or fallback_split,
+    tostr=native and tostr or fallback_tostr,
+    tonum=native and tonum or fallback_tonum,
+    chr=native and chr or fallback_chr,
+    ord=native and ord or fallback_ord,
     cocreate=coroutine.create, costatus=coroutine.status, yield=coroutine.yield,
-    assert=assert, printh=function(value) print(tostr(value)) end,
+    assert=assert, printh=function(value) print(native and tostr(value) or fallback_tostr(value)) end,
 }
+if native then
+    functions.max=max
+    functions.min=min
+    functions.mid=mid
+    functions.ceil=ceil
+    functions.flr=flr
+    functions.cos=cos
+    functions.sin=sin
+    functions.atan2=atan2
+    functions.sqrt=sqrt
+    functions.abs=abs
+    functions.sgn=sgn
+    functions.band=band
+    functions.bor=bor
+    functions.bxor=bxor
+    functions.bnot=bnot
+    functions.shl=shl
+    functions.shr=shr
+    functions.lshr=lshr
+    functions.rotl=rotl
+    functions.rotr=rotr
+end
 
 return function(api)
     for name, fn in pairs(functions) do api[name]=fn end

@@ -18,6 +18,6 @@ end
 ok,err = pcall(cart.step,{})
 assert(not ok and err.frames[1].line==3 and err.frames[2].line==6)
 local rows = diagnostics.format(err,"custom.p8","__lua__\nfunction crash()\n score+=missing()\n")
-assert(rows[1]=="custom.p8:3" and table.concat(rows):find("> score+=missing()",1,true))
+assert(rows[1]=="custom.p8:3" and string.find(table.concat(rows),"> score+=missing()",1,true))
 assert(load('stop("done")').stopped=="done")
 assert(load('run("next")').restart=="next")

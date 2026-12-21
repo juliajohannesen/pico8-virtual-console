@@ -1,9 +1,7 @@
 #include "Audio.hpp"
 #include <new>
-extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
-}
 
 namespace p8 {
 namespace {
@@ -43,7 +41,7 @@ int status(lua_State* L) {
 void Audio::install(lua_State* L) {
     static const luaL_Reg methods[]={{"music",music},{"sfx",sfx},{"audioStat",status},{nullptr,nullptr}};
     lua_pushlightuserdata(L,this);
-    luaI_openlib(L,nullptr,methods,1);
+    luaL_setfuncs(L,methods,1);
 }
 
 void Audio::reset(const uint8_t* rom) {

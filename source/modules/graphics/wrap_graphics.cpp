@@ -1,10 +1,8 @@
 #include "Graphics.hpp"
 #include <algorithm>
 #include <cmath>
-extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
-}
 
 namespace p8 {
 namespace {
@@ -12,7 +10,7 @@ Graphics& graphics(lua_State* L) {
     return *static_cast<Graphics*>(lua_touserdata(L,lua_upvalueindex(1)));
 }
 int integer(lua_State* L,int i,int fallback=0,int scale=1) {
-    double n=luaL_optnumber(L,i,fallback)*scale;
+    double n=double(luaL_optnumber(L,i,fallback))*scale;
     if (!std::isfinite(n)) luaL_error(L,"invalid graphics argument");
     return int(std::clamp(std::floor(n),-1.e8,1.e8));
 }
@@ -31,7 +29,7 @@ int clip(lua_State* L) {
     int r=std::min(128,int(g.mem.read(0x5f22))), b=std::min(128,int(g.mem.read(0x5f23)));
     // Clip boundaries round after adding the span, even for fractional origins.
     auto edge=[&](int i) {
-        double sum=luaL_optnumber(L,i,0)+luaL_optnumber(L,i+2,128);
+        double sum=double(luaL_optnumber(L,i,0))+double(luaL_optnumber(L,i+2,128));
         if (!std::isfinite(sum)) luaL_error(L,"invalid clip boundary");
         return int(std::clamp(sum,0.,128.));
     };

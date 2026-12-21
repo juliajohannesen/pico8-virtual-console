@@ -19,7 +19,7 @@ local glyphs = {}
 for char, pattern in pairs(rows) do
     local dots = {}
     for y=0,4 do
-        local row = pattern:byte(y+1)-48
+        local row = string.byte(pattern,y+1)-48
         for x=0,2 do
             if math.floor(row / 2^(2-x))%2 == 1 then
                 dots[#dots+1] = x
@@ -49,9 +49,9 @@ return function(api, machine)
         end
         if col then api.color(col) end
         local right = x
-        local text = (api.tostr or tostring)(value):lower()
+        local text = string.lower((api.tostr or tostring)(value))
         for i=1,#text do
-            local char = text:sub(i,i)
+            local char = string.sub(text,i,i)
             if char == "\0" then
                 newline = false
                 break

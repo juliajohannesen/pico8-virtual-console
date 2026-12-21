@@ -3,10 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
-}
 
 namespace p8 {
 namespace {
@@ -29,7 +27,7 @@ Text& text(lua_State* L) {
     return *static_cast<Text*>(lua_touserdata(L,lua_upvalueindex(1)));
 }
 int coord(lua_State* L,int arg) {
-    double n=luaL_checknumber(L,arg);
+    double n=double(luaL_checknumber(L,arg));
     if (!std::isfinite(n)) luaL_error(L,"invalid text argument");
     return int(std::clamp(std::floor(n),-1e7,1e7));
 }

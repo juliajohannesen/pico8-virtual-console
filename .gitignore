@@ -5,6 +5,8 @@
 CMakeUserPresets.json
 *.o
 *.elf
+__pycache__/
+*.pyc
 
 # Generated 3DS packages and assets
 *.3dsx

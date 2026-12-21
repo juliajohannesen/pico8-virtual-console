@@ -1,6 +1,6 @@
 """Check native replays against the seed-1 Lua reference recorded at 2922473.
 
-For a local translated game and a saved phase 0 CSV, append
+For a local processed game and a saved phase 0 CSV, append
 --compare build/meson/game.p8 build/baseline/game.csv to the normal invocation.
 No third-party cartridge or reference data is required by the default tests.
 """

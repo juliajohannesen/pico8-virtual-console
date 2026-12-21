@@ -2,7 +2,7 @@
 -- zero-based. In __gfx__ the left pixel is the low nibble, unlike __map__.
 local floor = math.floor
 local function hex(line, i)
-    return tonumber(line:sub(i,i+1),16)
+    return tonumber(string.sub(line,i,i+1),16)
 end
 
 local function music(rom, row, line)
@@ -19,9 +19,9 @@ local function sfx(rom, row, line)
     for note=0,31 do
         local i = 9+note*5
         local pitch = hex(line,i)
-        local wave = tonumber(line:sub(i+2,i+2),16)
-        local volume = tonumber(line:sub(i+3,i+3),16)
-        local effect = tonumber(line:sub(i+4,i+4),16)
+        local wave = tonumber(string.sub(line,i+2,i+2),16)
+        local volume = tonumber(string.sub(line,i+3,i+3),16)
+        local effect = tonumber(string.sub(line,i+4,i+4),16)
         rom[base+2*note] = pitch%64 + wave%4*64
         rom[base+2*note+1] = floor(wave/4)%2 + volume%8*2 + effect%8*16 + floor(wave/8)*128
     end
@@ -40,8 +40,8 @@ return function(text)
     -- Omitted music rows must be silent, not four copies of sound 0.
     for i=0,255 do rom[0x3100+i] = 0x41+i%4 end
     local section, row
-    for line in (text:gsub("\r\n", "\n") .. "\n"):gmatch("([^\n]*)\n") do
-        local tag = line:match("^__([%w_]+)__$")
+    for line in string.gmatch(string.gsub(text,"\r\n","\n") .. "\n","([^\n]*)\n") do
+        local tag = string.match(line,"^__([%w_]+)__$")
         if tag then
             assert(tag=="lua" or tag=="label" or sections[tag], "unsupported cart section: "..tag)
             assert(not seen[tag], "duplicate cart section: "..tag)
@@ -51,7 +51,7 @@ return function(text)
         local spec = sections[section]
         if spec and not tag and line~="" then
             local pattern = section=="music" and "^%x%x %x+$" or "^%x+$"
-            assert(row<spec.rows and #line==spec.width and line:match(pattern),
+            assert(row<spec.rows and #line==spec.width and string.match(line,pattern),
                    "invalid "..section.." row at line "..#lines)
             if spec.decode then
                 spec.decode(rom,row,line)
@@ -68,6 +68,6 @@ return function(text)
         end
     end
     local code = table.concat(lines,"\n")
-    assert(code:find("%S"), "missing __lua__ code")
+    assert(string.find(code,"%S"), "missing __lua__ code")
     return code, rom
 end

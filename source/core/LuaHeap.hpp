@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace p8 {
-// Lua 5.1 exposes its entire allocation stream. Keep the addresses of blocks
+// Lua exposes its entire allocation stream through its allocator hook. Keep addresses of blocks
 // in a checkpoint reserved until it is replaced. No pointer leaves the process.
 class LuaHeap {
     struct alignas(std::max_align_t) Block {

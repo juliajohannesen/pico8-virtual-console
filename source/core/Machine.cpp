@@ -1,11 +1,9 @@
 #include "Machine.hpp"
 #include <chrono>
 #include <ctime>
-extern "C" {
 #include <lua.h>
 #include <lualib.h>
 #include <lauxlib.h>
-}
 #ifdef __3DS__
 #include <3ds.h>
 #endif
@@ -29,6 +27,8 @@ Machine::Machine(Audio* device)
     : headless(device ? nullptr : new Audio), audio(device ? *device : *headless), L(lua_newstate(LuaHeap::allocate,&heap)) {
     if (!L) { error="Could not allocate Lua state"; return; }
     luaL_openlibs(L);
+    luaL_requiref(L,"os",luaopen_os,1);
+    lua_pop(L,1);
     memory.audio=&audio;
 }
 Machine::~Machine() { if (L) lua_close(L); }
@@ -91,14 +91,14 @@ bool Machine::boot(unsigned mask) {
     input.install(L);
     audio.install(L);
     math.install(L);
-    if (seed) lua_pushinteger(L,seed); else lua_pushnil(L);
+    if (seed) lua_pushnumber(L,seed); else lua_pushnil(L);
     if (!check(lua_pcall(L,6,3,0))) return false;
     text.install(L);
 
     if (!call("cls")) return false;
     if (!check(luaL_loadbuffer(L,cartridge.code.data(),cartridge.code.size(),"@game.p8"))) return false;
     lua_pushvalue(L,api);
-    lua_setfenv(L,-2);
+    if (!lua_setupvalue(L,-2,1)) { error="Cannot set cartridge environment"; lua_pop(L,1); return false; }
     if (!check(lua_pcall(L,0,0,handler)) || restart || !stopped.empty()) return error.empty();
     lua_getfield(L,api,"_update60");
     if (lua_toboolean(L,-1)) rateHz=60;

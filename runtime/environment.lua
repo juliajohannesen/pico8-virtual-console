@@ -1,21 +1,22 @@
 -- Trusted helpers for operations that manipulate Lua values and coroutines.
 -- Only the API table becomes the cartridge environment.
 local dir,name,source,parameter,api,seed = ...
-package.path = dir.."/?.lua"
-local diagnostics = require("diagnostics")
-require("stdlib")(api)
+local diagnostics = assert(loadfile(dir.."/diagnostics.lua"))()
+local stdlib = assert(loadfile(dir.."/stdlib.lua"))()
+stdlib(api)
 if seed then api.srand(seed) end
 local control = {hz=30,started=os.clock()}
 local audioStat = api.audioStat
 api.audioStat = nil
 
--- A single C call cannot return 8192 values on stock Lua 5.1.
+-- Avoid exceeding a single C call's result stack limit.
 local read = api.peek
 local function peek(addr,n)
     if n and n>7900 then
+        n = n>8192 and 8192 or n
         return read(addr),read(addr+1),read(addr+2),read(addr+3),
                read(addr+4),read(addr+5),read(addr+6),read(addr+7),
-               peek(addr+8,math.min(n,8192)-8)
+               peek(addr+8,n-8)
     end
     return read(addr,n)
 end

@@ -2,10 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
-extern "C" {
 #include <lua.h>
 #include <lauxlib.h>
-}
 
 namespace p8 {
 namespace {
@@ -13,13 +11,13 @@ Memory& memory(lua_State* L) {
     return *static_cast<Memory*>(lua_touserdata(L,lua_upvalueindex(1)));
 }
 int integer(lua_State* L, int index) {
-    double n = luaL_checknumber(L,index);
+    double n = double(luaL_checknumber(L,index));
     if (!std::isfinite(n)) luaL_error(L,"invalid memory argument");
     return int(std::floor(n>=-65536 && n<65536 ? n : std::fmod(n,65536.0)));
 }
 int address(lua_State* L, int index) { return uint16_t(integer(L,index)); }
 int count(lua_State* L, int index, int limit) {
-    return int(std::min(double(limit),std::max(0.0,luaL_checknumber(L,index))));
+    return int(std::min(double(limit),std::max(0.0,double(luaL_checknumber(L,index)))));
 }
 
 int peek(lua_State* L) {
@@ -53,7 +51,7 @@ int peek4(lua_State* L) {
 int poke4(lua_State* L) {
     auto& m=memory(L);
     int a=address(L,1);
-    double value = luaL_checknumber(L,2);
+    double value = double(luaL_checknumber(L,2));
     int whole=integer(L,2);
     m.write16(a,int(std::floor((value-std::floor(value))*65536)));
     m.write16(a+2,whole);
@@ -118,6 +116,6 @@ void installMemory(lua_State* L, Memory& m) {
         {nullptr,nullptr}
     };
     lua_pushlightuserdata(L,&m);
-    luaI_openlib(L,nullptr,methods,1);
+    luaL_setfuncs(L,methods,1);
 }
 }

@@ -1,7 +1,5 @@
 #include "Input.hpp"
-extern "C" {
 #include <lua.h>
-}
 
 namespace p8 {
 void Input::reset(unsigned previousMask) {
@@ -33,7 +31,7 @@ void Input::install(lua_State* L) {
         unsigned bits = *static_cast<unsigned*>(lua_touserdata(L,lua_upvalueindex(1)));
         if (!lua_toboolean(L,1)) lua_pushinteger(L,bits);
         else {
-            double n = lua_tonumber(L,1);
+            double n = double(lua_tonumber(L,1));
             lua_pushboolean(L,lua_type(L,1)==LUA_TNUMBER && n>=0 && n<6 &&
                               n==int(n) && (bits&(1u<<int(n))));
         }

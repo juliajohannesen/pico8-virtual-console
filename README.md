@@ -1,15 +1,17 @@
 # PICO-8 Virtual Console for Nintendo 3DS
 
-An unofficial C++17 runtime that executes translated PICO-8 cartridges
-with embedded Lua 5.1. The 3DS frontend uses libctru, Citro2D/Citro3D
+An unofficial C++17 runtime that executes PICO-8 cartridges with the
+vendored z8lua PICO-8 interpreter (16.16 fixed-point arithmetic and native
+PICO-8 dialect support). The 3DS frontend uses libctru, Citro2D/Citro3D
 and NDSP. A headless executable runs the same code for regression tests.
+Cartridges are preprocessed at build time with vendored shrinko8.
 
 ## Setup
 
 On the host, install Meson 0.60+, Ninja, Python 3.8+, C and C++17 compilers
-and pkg-config. Meson checks for Lua 5.1 development files and otherwise
-downloads the SHA-256-pinned Lua 5.1.5 source for the host. LuaJIT or a
-Lua 5.1 executable enables additional reference tests.
+and pkg-config. z8lua and shrinko8 are bundled, so no host Lua development
+package is needed. A LuaJIT or Lua 5.1 executable enables the additional
+double-precision reference tests.
 
 The 3DS build runs in a Toolbx container named `devkitpro`. With devkitPro's
 pacman repositories configured in an Arch-based container, install the
@@ -17,7 +19,7 @@ toolchain and packaging utilities once.
 
 ```sh
 toolbox run --container devkitpro sudo pacman -S --needed \
-  cmake ninja pkgconf curl libarchive python-pillow 3ds-dev 3ds-liblua51
+  cmake ninja pkgconf curl libarchive python-pillow 3ds-dev
 meson setup build/meson
 meson compile -C build/meson
 meson test -C build/meson --print-errorlogs
@@ -40,7 +42,7 @@ The default selection is Starfall. Meson remembers your selection, so after
 editing the cart just repeat the compile command. The separate demo targets
 keep their own cartridges. Copy **only** `build/meson/p8vc-game.3dsx` via
 FTPD to `sdmc:/3ds/p8vc-game/p8vc-game.3dsx` and launch **P8VC Game** from
-HBL. The 3DSX embeds the translated cart and its original Lua source.
+HBL. The 3DSX embeds the processed cart and its original Lua source.
 
 - **D-pad** or **Circle Pad** controls direction. Tilting the Circle Pad
   diagonally presses two directions together. **B** and **A** map to O and X.
@@ -65,18 +67,19 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
   with the target rate. Uploads count distinct frames sent to the GPU.
   The display reports mean update, draw, texture upload and GPU frame wait
   times, discarded elapsed time, Lua memory and cumulative audio underruns.
-- Translation errors appear in the build output with the source location.
-  A cart load or execution error freezes the last frame and shows details
-  on the bottom screen. Use **Up/Down** to scroll. Lua errors include the
+- Cartridge processing errors appear in the build output. A cart load or
+  execution error freezes the last frame and shows details on the bottom
+  screen. Use **Up/Down** to scroll. Lua errors include the
   original source line and cart stack when available.
 
-This target accepts text cartridges only. PNG cartridges, multi-file
-`#include` projects and some PICO-8 APIs are still unsupported.
+This target accepts text cartridges only. PNG cartridges and some PICO-8
+APIs are still unsupported. Text carts may use shrinko8 `#include`
+directives; included Lua and cartridge sections are resolved at build time.
 
 ## Restore points
 
-The 3DS saves one point per translated cartridge in `sdmc:/3ds/p8vc/`.
-The 3DSX and CIA share the same point when the translated code and ROM
+The 3DS saves one point per processed cartridge in `sdmc:/3ds/p8vc/`.
+The 3DSX and CIA share the same point when the processed code and ROM
 match. Creating a new point replaces the old one after confirmation. Reset
 leaves it intact. The preview shows the saved screen and palette.
 
@@ -115,20 +118,25 @@ previous one. The original counter demo used a different ID.
 - `source/core` owns the cart, interpreter, scheduler and per-cart state.
 - `source/modules` implements memory, graphics, text, audio, math and
   controls. Files named `wrap_*.cpp` expose operations to Lua.
+- `vendor/z8lua` contains the PICO-8 Lua fork compiled as C++.
+- `compiler/shrinko8` and `compiler/p8.py` preprocess text carts and resolve
+  `#include` directives without minifying or rewriting the Lua dialect.
 - `runtime` contains trusted Lua helpers for table and string operations,
   coroutines, lifecycle control and source diagnostics.
 - `platform/ctr` handles RomFS, input polling, display and the NDSP worker.
   Each simulated tick runs update and draw. Catch-up presents only the last
   frame and caps the backlog at 100 ms.
 - `platform/host` replays deterministic inputs. `tests/reference` holds
-  the earlier Lua implementation for comparison. It stays out of RomFS.
+  the earlier Lua implementation for comparison; its transpiler is
+  test-only. It stays out of RomFS.
 
 ## Headless replay
 
 ```sh
 meson compile -C build/meson native-host game-cart
 build/meson/native-host runtime build/meson/game.p8 300 > build/native.csv
-luajit -joff tests/replay.lua build/meson/game.p8 300 > build/reference.csv
+python3 tests/reference/transpile.py build/meson/game.p8 build/game.reference.p8
+luajit -joff tests/replay.lua build/game.reference.p8 300 > build/reference.csv
 diff -u build/reference.csv build/native.csv
 ```
 
@@ -136,9 +144,10 @@ Both runners use seed 1 and scripted input for 300 ticks. Each records
 Adler-32 checksums of logical RAM, packed screen and display palette on
 tick 1 and every 30 ticks. The native runner advances a silent mixer.
 The Lua reference omits audio and can differ on games that query its
-state. LuaJIT and Lua 5.1 may also differ on numeric edge cases.
-Native timing on stderr excludes hashing and display. Use the hardware
-overlay to evaluate actual frame pacing.
+state. The native runner uses z8lua 16.16 fixed-point arithmetic while the
+optional Lua reference uses doubles, so results may differ at rounding
+edges. Native timing on stderr excludes hashing and display. Use the
+hardware overlay to evaluate actual frame pacing.
 
 ## Standard library test on 3DS
 
@@ -156,7 +165,8 @@ and numeric conversions. `run()` rebuilds the environment and RAM.
 screen and shows its message on the bottom display.
 
 - Random sequences are reproducible within this runtime and can differ
-  from PICO-8. Arithmetic still uses Lua numbers.
+  from PICO-8. Arithmetic uses z8lua's PICO-8 16.16 fixed-point numbers,
+  built-in trig, bitwise operations and string byte indexing.
 - `stat()` reports the target frame rate, launch parameter, mixer state
   and host date/time where available. Memory and CPU are host estimates.
   Both audio query ranges read the mixer directly, ahead of queued sound.
@@ -290,7 +300,7 @@ not implemented.
 After setup, run `meson compile -C build/meson`. Copy
 **only** `build/meson/p8vc-runtime.3dsx` via FTPD to
 `sdmc:/3ds/p8vc-runtime/p8vc-runtime.3dsx` and launch **P8VC Starfall**
-from the Homebrew Launcher. The icon, native runtime and translated cartridge
+from the Homebrew Launcher. The icon, native runtime and processed cartridge
 are embedded. For each test, exit the game, overwrite the same file and
 relaunch it.
 
@@ -299,19 +309,26 @@ Move left and right with the D-pad or Circle Pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the touch menu prompt.
 
-## Cartridge transpiler
+## Cartridge preprocessing
 
-Meson translates `carts/starfall.p8` into `build/meson/starfall.p8` before
-packaging. Run `meson compile -C build/meson transpile` for just this step.
-To translate another text cart independently, use separate input and output
-paths with `python3 compiler/p8.py input.p8 output.p8`.
+Meson runs `compiler/p8.py` on each demo cartridge before packaging; for
+Starfall, `meson compile -C build/meson runtime-cart` runs just the
+preprocessing step and writes `build/meson/starfall.p8`. To process another
+text cart independently, use separate input and output paths with
+`python3 compiler/p8.py input.p8 output.p8`. `#include` paths are resolved
+relative to the including cart by shrinko8, supporting included `.lua`
+files and the Lua code of included `.p8` carts. The output keeps PICO-8
+syntax so z8lua executes it
+directly; line numbers are preserved and a matching debug source is written
+for runtime diagnostics.
 
-The compiler supports compound assignments (including indexed targets),
-`!=`, binary and hexadecimal fractions, floor division (`\`), byte reads
-(`@addr`), `//` comments and single-line `if` and `while` shorthand. It
-preserves line numbers and copies other cart sections unchanged.
+The PICO-8 dialect supports compound assignments (including indexed
+targets), `!=`, fixed-point binary and hexadecimal fractions, floor division
+(`\`), byte reads (`@addr`), `//` comments, single-line `if`/`while` and `?`
+print shorthand. Use `?"hello"` at the cursor or
+`?"score "..score,4,8,7` at a specific position and color.
 
-Bitwise operators work on signed 16.16 values. For example, `1 >> 1`
+Fixed-point operators work on signed 16.16 values. For example, `1 >> 1`
 returns `0.5`. All binary operators below also support compound assignment.
 
 | Operation | Operators | Functions |
@@ -320,11 +337,9 @@ returns `0.5`. All binary operators below also support compound assignment.
 | Left, arithmetic right, logical right shift | `<<`, `>>`, `>>>` | `shl`, `shr`, `lshr` |
 | Rotate left and right | `<<>`, `>><` | `rotl`, `rotr` |
 
-Single-line `?` calls the runtime's `print` function. Use `?"hello"` at the
-cursor or `?"score "..score,4,8,7` at a specific position and color.
 The runtime draws a small original ASCII font directly into screen memory.
-Letter case shares one glyph set. Extended P8SCII, most text controls,
-general fixed-point arithmetic and `#include` are still unsupported.
+Letter case shares one glyph set. Extended P8SCII and most text controls are
+still unsupported.
 
 ## Cartridge memory
 
@@ -335,7 +350,7 @@ into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 
 - `peek` and `poke` support consecutive bytes. The 2-byte variants use signed
   integers and the 4-byte variants use signed 16.16 values, both little-endian.
-  The transpiler accepts `@addr`, `%addr` and `$addr` for these reads.
+  The PICO-8 dialect accepts `@addr`, `%addr` and `$addr` for these reads.
 - `memcpy` supports overlapping ranges. `memset` fills a range with one byte.
 - `mget`, `mset`, `map`, `fget` and `fset` use the same bytes as direct RAM
   access. By default, map rows 32–63 share the lower half of the sprite sheet.
@@ -348,13 +363,13 @@ Each cart has a private environment. Only use trusted carts since there are
 no CPU or memory limits.
 
 Run `meson test -C build/meson --print-errorlogs` for automated tests.
-Install Lua 5.1 or LuaJIT before setup to also execute translated code and
-play through Starfall in the host tests. A host C++17 compiler enables
-the mixer tests.
+Install Lua 5.1 or LuaJIT before setup to also run the double-precision Lua
+reference tests; the C++ runtime tests execute processed carts with z8lua.
+A host C++17 compiler enables the mixer tests.
 
 ## Roadmap
 
-1. Expand PICO-8 Lua dialect translation and cartridge compatibility.
+1. Expand PICO-8 Lua dialect and cartridge compatibility.
 2. Extend graphics, memory mapping, math and input compatibility.
 3. Refine synthesis and add persistent cart data.
 4. Add per-game title IDs and artwork, then a cross-platform Qt builder.
