@@ -18,8 +18,9 @@ Catch eight stars. Move left and right with the D-pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
 
-The self-contained Starfall 3DSX and both CIAs have been tested on physical
-3DS hardware and in Azahar. To build Starfall as a CIA explicitly,
+The Starfall 3DSX with bitwise input checks and a printed score has been
+tested on physical 3DS hardware and in Azahar. Both earlier CIA demos also
+ran on hardware and in Azahar. To build Starfall as a CIA explicitly,
 run `meson compile -C build/meson runtime-cia`. Check for a conflicting
 title ID (`000400000F8C7200`) before installing.
 
@@ -30,12 +31,25 @@ packaging. Run `meson compile -C build/meson transpile` for just this step.
 To translate another text cart independently, use separate input and output
 paths with `python3 compiler/p8.py input.p8 output.p8`.
 
-The first pass supports compound assignments (including indexed targets),
-`!=`, binary integers, floor division (`\`), byte reads (`@addr`), `//` comments
-and single-line `if (condition) statement` and `while (condition) statement`.
-The compiler preserves line numbers and copies other cart sections unchanged.
-Bitwise operators, fixed-point arithmetic, `?` print shorthand and
-`#include` are still unsupported.
+The compiler supports compound assignments (including indexed targets),
+`!=`, binary and hexadecimal fractions, floor division (`\`), byte reads
+(`@addr`), `//` comments and single-line `if` and `while` shorthand. It
+preserves line numbers and copies other cart sections unchanged.
+
+Bitwise operators work on signed 16.16 values. For example, `1 >> 1`
+returns `0.5`. All binary operators below also support compound assignment.
+
+| Operation | Operators | Functions |
+| --- | --- | --- |
+| AND, OR, XOR, NOT | `&`, `\|`, `^^`, `~` | `band`, `bor`, `bxor`, `bnot` |
+| Left, arithmetic right, logical right shift | `<<`, `>>`, `>>>` | `shl`, `shr`, `lshr` |
+| Rotate left and right | `<<>`, `>><` | `rotl`, `rotr` |
+
+Single-line `?` calls the runtime's `print` function. Use `?"hello"` at the
+cursor or `?"score "..score,4,8,7` at a specific position and color.
+The runtime draws a small original ASCII font directly into screen memory.
+Letter case shares one glyph set. Extended P8SCII, most text controls,
+general fixed-point arithmetic and `#include` are still unsupported.
 
 The runtime decodes `__gfx__`, ignores `__label__` and rejects other data
 sections. It implements a subset of drawing, sprite, memory, timing and

@@ -21,17 +21,34 @@ TOKEN = re.compile(r"""
   | (?P<long>(?:--)?\[(?P<level>=*)\[)
   | (?P<comment>(?:--|//)[^\n]*)
   | "(?:\\.|[^"\\\n])*" | '(?:\\.|[^'\\\n])*'
-  | 0[xX][\da-fA-F]+ | 0[bB][01]+
+  | 0[xX][\da-fA-F]+(?:\.(?!\.)[\da-fA-F]+)? | 0[bB][01]+(?:\.(?!\.)[01]+)?
   | (?:\d+\.(?!\.)\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?
+  | (?:<<>|>><|>>>|<<|>>|\^\^|[&|])=?
   | [a-zA-Z_]\w* | \.\.\.|\.\.=|\.\.|[+*/%^!=<>~\\-]= | .
 """, re.VERBOSE | re.DOTALL)
 NAME = re.compile(r"[a-zA-Z_]\w*")
 KEYWORDS = set("and break do else elseif end false for function if in local nil not or repeat return then true until while".split())
 PRECEDENCE = {
     "or": 1, "and": 2, "==": 3, "~=": 3, "<": 3, ">": 3, "<=": 3, ">=": 3,
-    "..": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "\\": 6, "^": 8,
+    "|": 4, "^^": 5, "&": 6, "<<": 7, ">>": 7, ">>>": 7, "<<>": 7, ">><": 7,
+    "..": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10, "\\": 10, "^": 12,
 }
-COMPOUND = {"+=", "-=", "*=", "/=", "%=", "^=", "..=", "\\="}
+BITS = {"&": "band", "|": "bor", "^^": "bxor", "<<": "shl", ">>": "shr",
+        ">>>": "lshr", "<<>": "rotl", ">><": "rotr"}
+COMPOUND = {"+=", "-=", "*=", "/=", "%=", "^=", "..=", "\\="} | {op+"=" for op in BITS}
+
+
+def literal(text):
+    """Decode a binary or hexadecimal 16.16 bit pattern."""
+    base = 2 if text[1].lower() == "b" else 16
+    digits = 16 if base == 2 else 4
+    whole, _, fraction = text[2:].partition(".")
+    integer = int(whole[-digits:], base)
+    if integer >= 32768:
+        integer -= 65536
+    value = integer + int(fraction[:digits].ljust(digits, "0"), base) / 65536
+    result = str(int(value)) if value.is_integer() else str(value)
+    return f"({result})" if value < 0 else result
 
 
 def lex(source, line, comments):
@@ -54,8 +71,6 @@ def lex(source, line, comments):
         if not match["space"] and not text.startswith(("--", "//")):
             if text == "!=":
                 text = "~="
-            elif text.lower().startswith("0b"):
-                text = str(int(text[2:], 2))
             yield Token(text, line, pos, end)
         line += text.count("\n")
         pos = end
@@ -122,11 +137,11 @@ class Parser:
     def expr(self, minimum=1):
         first = self.current
         op = first.text
-        if op in ("-", "not", "#", "@"):
+        if op in ("-", "not", "#", "@", "~"):
             self.take()
-            self.expr(7)
-            if op == "@":
-                first.text = "peek("
+            self.expr(11)
+            if op in ("@", "~"):
+                first.text = "peek(" if op == "@" else "__p8bits.bnot("
                 self.tokens[self.i-1].suffix += ")"
         elif self.accept("function"):
             self.function_body()
@@ -136,6 +151,8 @@ class Parser:
             self.prefix_expr()
         elif op in ("nil", "false", "true", "...") or re.match(r"""[\d.'"\[]""", op):
             self.take()
+            if op[:2].lower() in ("0b", "0x"):
+                first.text = literal(op)
         else:
             self.fail("expected expression")
 
@@ -143,7 +160,11 @@ class Parser:
             operator = self.take()
             power = PRECEDENCE[operator.text]
             self.expr(power if operator.text in ("^", "..") else power+1)
-            if operator.text == "\\":
+            if operator.text in BITS:
+                first.prefix = "__p8bits." + BITS[operator.text] + "(" + first.prefix
+                operator.text = ","
+                self.tokens[self.i-1].suffix += ")"
+            elif operator.text == "\\":
                 first.prefix = "flr(" + first.prefix
                 operator.text = "/"
                 self.tokens[self.i-1].suffix += ")"
@@ -249,7 +270,15 @@ class Parser:
         self.take("end")
 
     def statement(self):
-        if self.current.text in ("if", "while"):
+        if marker := self.accept("?"):
+            if self.current.line != marker.line or not self.current.text:
+                self.fail("expected print arguments")
+            marker.text = "print("
+            self.expressions()
+            if self.tokens[self.i-1].line != marker.line:
+                raise ValueError(f"{marker.line}: print shorthand must fit on one line")
+            self.tokens[self.i-1].suffix += ")"
+        elif self.current.text in ("if", "while"):
             self.conditional()
         elif self.accept("for"):
             self.name()
@@ -324,7 +353,10 @@ class Parser:
             self.fail("invalid compound assignment")
         self.expr()
         operator.text = ("; "+target if kind != "name" else "") + " = "
-        operator.text += ("flr(" + target + " / " if op == "\\" else target+" "+op+" ") + "("
+        if op in BITS:
+            operator.text += f"__p8bits.{BITS[op]}({target}, "
+        else:
+            operator.text += ("flr(" + target + " / " if op == "\\" else target+" "+op+" ") + "("
         last = self.tokens[self.i-1]
         last.suffix += "))" if op == "\\" else ")"
         if kind != "name":

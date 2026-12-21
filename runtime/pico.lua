@@ -1,3 +1,5 @@
+local installBits = require("bits")
+local installText = require("text")
 -- Host-independent PICO-8 subset. One machine and one environment per cart.
 local floor, min, max = math.floor, math.min, math.max
 local screen = 0x6000
@@ -58,6 +60,7 @@ return function(text, name)
 
     function api.color(c) local old = pen; pen = c or 6; return old end
     function api.cls(c)
+        api.cursor(0,0)
         -- A missing screen byte represents two pixels of the last clear color.
         background = floor(c or 0)%16 * 17
         video = {}
@@ -99,6 +102,8 @@ return function(text, name)
     function api.btn(b) return button(held,b) end
     function api.btnp(b) return button(pressed,b) end
 
+    installBits(api)
+    installText(api)
     local hz = 30
     api.time = function() return ticks/hz end
     api.t = api.time

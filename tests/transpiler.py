@@ -21,7 +21,7 @@ class TranspilerTests(unittest.TestCase):
         self.assertIn("x = x + (5)", output)
 
     def test_literals_and_comments(self):
-        code = '''local x = "!= // += 0b111 @"
+        code = '''local x = "!= // += 0b111 @ ? ^^ <<> ~"
 local y = [=[if (x) x+=2
 -- @a]=]
 --[[ hi
@@ -31,8 +31,69 @@ x += 5 ]]
         self.assertEqual(transpile(HEADER+code), HEADER+code)
         self.assertIn("-- ignored +=", transpile(HEADER+"x=1 // ignored +="))
 
+    @unittest.skipUnless(LUA, "Lua 5.1 or LuaJIT required")
+    def test_dialect_in_runtime(self):
+        code = r'''
+local function check(ok)
+ if not ok then failed_check() end
+end
+check(1|2^^3&1==3)
+check(1<<1+2==8 and 16>>1>>2==2)
+check(0xffff==-1 and 0b0.1==0.5)
+check(~0==-0x0.0001 and ~0xffff.ffff==0)
+check(1>>1==0.5 and -1>>1==-0.5 and -1>>>1==32767.5)
+check(1<<15==-32768 and 1<<16==0 and 1<<-1==0.5)
+check(0x8000<<>1==0x0.0001 and 0x0.0001>><1==-32768)
+check(1<<>32==1 and 0xffff>>32==-0x0.0001)
+check(band(7,3)==3 and bor(4,2)==6 and bxor(7,3)==4)
+check(bnot(0)==-0x0.0001 and shl(2,2)==8 and shr(1,1)==0.5)
+check(lshr(-2,1)==32767 and rotl(1,16)==0x0.0001 and rotr(1,16)==0x0.0001)
+check(band("x",3)==0 and bor(nil,2)==2)
+local calls=0
+local function key() calls+=1 return 1 end
+local t={7}
+t[key()] &= 3
+t[1] |= 4
+t[1] ^^= 2
+check(t[1]==5 and calls==1)
+local x=1
+x<<=3
+x>>=1
+x>>>=1
+x<<>=2
+x>><=1
+check(x==4)
+cls()
+if (x!=0) ?"!",5,6,12 // explicit coordinates
+check(pget(6,6)==12)
+cursor(2,3,8)
+?"!" -- automatic newline
+?"!",10
+check(pget(3,3)==8 and pget(3,9)==10)
+check(print("test",10,-20)==26)
+cursor(0,0)
+?"!\0"
+?"!",7
+check(pget(5,0)==7)
+'''
+        output = transpile(HEADER + code)
+        self.assertEqual(output.count("\n"), code.count("\n")+3)
+        driver = """
+package.path = 'runtime/?.lua;' .. package.path
+local loadcart = require('pico')
+local source = io.read('*a')
+loadcart(source,'bits.p8')
+bit = nil
+loadcart(source,'fallback.p8')
+assert(not pcall(loadcart,'__lua__\\nx=__p8bits.band(false,1)','bad.p8'))
+"""
+        result = subprocess.run([LUA, "-e", driver], input=output, text=True,
+                                cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr + output)
+
     def test_locations(self):
-        for code in ("x +=", "x = [=[abc", "x = 'abc", "if a", "x = 1 & 2"):
+        for code in ("x +=", "x = [=[abc", "x = 'abc", "if a", "x = 1 &", "?", "?1,\n2"):
             with self.subTest(code=code), self.assertRaisesRegex(ValueError, "^5:"):
                 transpile(HEADER+"-- line 4\n"+code)
 

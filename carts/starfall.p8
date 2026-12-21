@@ -12,8 +12,8 @@ function _update()
  if score==8 then return end
  local speed=0b10
  if (btn(5)) speed*=2
- if btn(0) then x=max(0,x-speed) end
- if btn(1) then x=min(120,x+speed) end
+ if btn()&1!=0 then x=max(0,x-speed) end
+ if btn()&2!=0 then x=min(120,x+speed) end
  y+=1+score/6
  if y>=103 and y<115 and abs(x-target)<8 then
   score+=1
@@ -25,6 +25,7 @@ end
 
 function _draw()
  cls(1)
+ ?"stars "..score.."/8",46,11,7
  for i=1,64 do
   pset(i*53%128,(i*i*13+frame/3)%128,i%3==0 and 6 or 13)
  end
@@ -32,12 +33,13 @@ function _draw()
   rectfill(13+i*13,5,21+i*13,7,i<score and 10 or 13)
  end
  if score==8 then
+  ?"you win!",48,74,10
   for i=0,7 do spr(1,14+i*13,55+(i+frame\6)%2*5) end
  else
   spr(1,target,y)
  end
  spr(2,x,110)
- rectfill(x+3,118,x+4,119+frame%4,9)
+ rectfill(x+3,118,x+4,119+(frame&3),9)
  rectfill(0,125,127,127,12)
 end
 __gfx__

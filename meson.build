@@ -36,7 +36,7 @@ cart = custom_target(
   output: 'starfall.p8',
   command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT@'],
 )
-game = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', cart]
+game = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/bits.lua', 'runtime/text.lua', cart]
 custom_target(
   'runtime',
   input: game,
