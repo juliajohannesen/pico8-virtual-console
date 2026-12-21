@@ -3,6 +3,9 @@ set -euo pipefail
 workdir=${1:?Build via meson compile -C build/meson lovepotion}
 mkdir -p "$workdir"
 cp "$4" "$workdir/romfs.patch"
+for header in "$6" "$7"; do
+    if ! cmp -s "$header" "$workdir/$(basename "$header")"; then cp "$header" "$workdir/"; fi
+done
 
 # Run everything, including the cross-CMake wrapper, in the toolbox.
 toolbox run --container devkitpro bash -l -s -- "$workdir" <<'BUILD'
@@ -25,11 +28,15 @@ fetch_source() {
 fetch_source lovebrew/lovepotion 7f2b36a4fb472287dbb9c55151dbd8b26410b376 lovepotion
 fetch_source love2d/lua-https e1b77046dd3cf1a9f61ddeb63cb39d47c844c089 lua-https
 
+for header in mixer.hpp ndsp.hpp; do
+    if ! cmp -s "$header" "lovepotion/source/$header"; then cp "$header" lovepotion/source/; fi
+done
+
 # Always apply to the pinned version, including on incremental builds.
-sources=(source/objects/texture/wrap_texture.cpp source/modules/filesystem/physfs/filesystem.cpp source/modules/love/scripts/callbacks.lua)
+sources=(source/main.cpp source/objects/texture/wrap_texture.cpp source/modules/filesystem/physfs/filesystem.cpp source/modules/love/scripts/callbacks.lua)
 mkdir -p pristine
 git -C lovepotion archive HEAD "${sources[@]}" | tar -x -C pristine
-sed -i 's/\r$//' pristine/source/modules/love/scripts/callbacks.lua
+sed -i 's/\r$//' pristine/source/modules/love/scripts/callbacks.lua pristine/source/main.cpp
 patch -s -d pristine -p1 < romfs.patch
 for file in "${sources[@]}"; do
     if ! cmp -s "pristine/$file" "lovepotion/$file"; then

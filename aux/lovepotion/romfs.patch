@@ -75,3 +75,14 @@
      { "generateMipmaps",    Wrap_Texture::GenerateMipmaps    },
 +    { "uploadIndexed4",     uploadIndexed4                   },
      { "replacePixels",      Wrap_Texture::ReplacePixels      },
+--- a/source/main.cpp
++++ b/source/main.cpp
+@@ -7,1 +7,2 @@
+ #include <string.h>
++#include "ndsp.hpp"
+@@ -17,1 +18,2 @@
+     luaopen_bit(L);
++    p8::install(L);
+@@ -93,1 +95,2 @@
+     lua_close(L);
++    p8::shutdown();

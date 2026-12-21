@@ -1,0 +1,206 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace p8 {
+constexpr int rate = 22050;
+constexpr int tick = 183;
+
+struct Voice {
+    int sound = -1, note = 0, elapsed = 0, remaining = -1;
+    bool music = false, released = false;
+    float phase = 0, detuned = 0, noise = 0;
+};
+
+class Mixer {
+    std::array<float, 64> steps{};
+    uint32_t seed = 1;
+    int pattern = -1, patternLeft = 0, reserved = 0, fadeLeft = 0;
+    unsigned patterns = 0, patternSamples = 0;
+    float gain = 1, fadeStep = 0;
+
+    const uint8_t* sound(int id) const { return ram.data() + 256 + id*68; }
+    static int duration(const uint8_t* s) { return std::max(1, int(s[65])) * tick; }
+    static bool loops(const uint8_t* s) { return s[66] < s[67] && s[67] <= 32; }
+    static int length(const uint8_t* s) {
+        return s[67] == 0 && s[66] > 0 ? std::min(32, int(s[66])) : 32;
+    }
+
+    void stopMusic() {
+        for (auto& v : voices) if (v.music) v = {};
+        pattern = -1;
+        reserved = fadeLeft = 0;
+    }
+
+    void startPattern(int id) {
+        if (id >= 64) { stopMusic(); return; }
+        pattern = id;
+        patternSamples = 0;
+        ++patterns;
+        patternLeft = 0;
+        int longest = 0;
+        for (int i=0; i<4; ++i) {
+            auto& v = voices[i];
+            if (v.music) v = {};
+            int entry = ram[id*4+i];
+            if (entry & 64) continue;
+            int n = entry & 63;
+            const auto* s = sound(n);
+            int samples = length(s)*duration(s);
+            longest = std::max(longest,samples);
+            if (!patternLeft && !loops(s)) patternLeft = samples;
+            v = {};
+            v.sound = n;
+            v.music = true;
+        }
+        if (!patternLeft) patternLeft = longest;
+        if (!patternLeft) stopMusic();
+    }
+
+    void advancePattern() {
+        const auto* row = ram.data()+pattern*4;
+        if (row[2]&128) { stopMusic(); return; }
+        int next = pattern+1;
+        if (row[1]&128) {
+            next = pattern;
+            while (next>0 && !(ram[next*4]&128)) --next;
+        }
+        startPattern(next);
+    }
+
+    float wave(Voice& v, int instrument, float step) {
+        float p = v.phase;
+        v.phase += step;
+        if (v.phase>=1) v.phase -= 1;
+        switch (instrument) {
+            case 0: return 1-4*std::abs(p-0.5f);
+            case 1: return p<0.875f ? p*(2/0.875f)-1 : 15-16*p;
+            case 2: return 2*p-1;
+            case 3: return p<0.5f ? 0.7f : -0.7f;
+            case 4: return p<0.3125f ? 0.9f : -0.41f;
+            case 5: return (p<0.5f ? 0.35f : -0.35f) + 0.6f*(1-4*std::abs(p-0.5f));
+            case 6:
+                seed = seed*1664525u + 1013904223u;
+                v.noise += (float(seed>>16)/32768-1-v.noise)*std::min(step*16,1.0f);
+                return v.noise;
+            default:
+                v.detuned += step*1.009f;
+                if (v.detuned>=1) v.detuned -= 1;
+                return p + v.detuned - 1;
+        }
+    }
+
+    float sample(Voice& v) {
+        const auto* s = sound(v.sound);
+        int size = duration(s);
+        int index = v.note;
+        int effect = (s[index*2+1]>>4)&7;
+        if (effect>=6) {
+            int stride = tick*(effect==6 ? 4 : 8)/(s[65]<=8 ? 2 : 1);
+            index = (index&~3) + (v.elapsed/stride)%4;
+        }
+        int lo = s[index*2], hi = s[index*2+1];
+        float step = steps[lo&63], volume = float((hi>>1)&7)/7;
+        float t = float(v.elapsed)/size;
+        if (effect==1 && index<31) {
+            step += (steps[s[index*2+2]&63]-step)*t;
+            volume += (float((s[index*2+3]>>1)&7)/7-volume)*t;
+        } else if (effect==2) {
+            step *= 1+0.028f*std::sin(v.elapsed*(47.124f/rate));
+        } else if (effect==3) step *= 1-t;
+        else if (effect==4) volume *= t;
+        else if (effect==5) volume *= 1-t;
+        float value = wave(v,(lo>>6)|((hi&1)<<2),step)*volume;
+        if (++v.elapsed>=size) {
+            v.elapsed = 0;
+            ++v.note;
+            if (!v.released && loops(s) && v.note==s[67]) v.note = s[66];
+            if ((v.remaining>0 && --v.remaining==0) || v.note>=length(s)) v = {};
+        }
+        return value;
+    }
+
+public:
+    // Packed cartridge RAM from 0x3100 up to (but excluding) 0x4300.
+    std::array<uint8_t, 0x1200> ram{};
+    std::array<Voice, 4> voices{};
+    Mixer() {
+        for (int i=0;i<64;++i) steps[i] = 440.0f/rate * std::exp2((i-33)/12.0f);
+    }
+    int status(int id) const {
+        if (id>=46 && id<=49) return voices[id-46].sound;
+        if (id>=50 && id<=53) {
+            const auto& v = voices[id-50];
+            return v.sound<0 ? -1 : v.note;
+        }
+        if (id==54) return pattern;
+        if (id==55) return patterns;
+        if (id==56 && pattern>=0) return patternSamples/tick;
+        return 0;
+    }
+    int currentPattern() const { return pattern; }
+
+    void sfx(int n, int channel=-1, int offset=0, int count=-1) {
+        if (channel < -2 || channel>3 || n < -2 || n>63) return;
+        if (n<0 || channel==-2) {
+            for (int i=0;i<4;++i) {
+                if (channel>=0 && channel!=i) continue;
+                auto& v = voices[i];
+                if (n==-2) v.released = true;
+                else if (n==-1 || v.sound==n) v = {};
+            }
+            return;
+        }
+        if (offset<0 || offset>=32 || count==0) return;
+        if (channel==-1) {
+            for (int i=0;i<4;++i) {
+                if (reserved & (1<<i)) continue;
+                if (voices[i].sound<0) { channel=i; break; }
+                if (channel<0 || voices[i].sound==n) channel=i;
+            }
+            if (channel<0) return;
+        }
+        auto& v = voices[channel];
+        v = {};
+        v.sound=n;
+        v.note=offset;
+        v.remaining=count;
+    }
+
+    void music(int n, int ms=0, int mask=0) {
+        if (n < -1 || n>63) return;
+        if (n==-1 && ms<=0) { stopMusic(); return; }
+        if (n>=0) {
+            patterns=0;
+            reserved=mask&15;
+            gain=ms>0 ? 0 : 1;
+            startPattern(n);
+        }
+        fadeLeft = int(int64_t(std::clamp(ms,0,32767))*rate/1000);
+        fadeStep = fadeLeft ? (n<0 ? -gain : 1.0f)/fadeLeft : 0;
+    }
+
+    void render(int16_t* out, int frames) {
+        for (int i=0;i<frames;++i) {
+            float mix=0;
+            for (auto& v : voices) {
+                if (v.sound<0) continue;
+                float level = v.music ? gain : 1;
+                mix += level*sample(v);
+            }
+            out[i] = int16_t(std::clamp(mix,-4.0f,4.0f)*7800);
+            if (fadeLeft>0) {
+                gain += fadeStep;
+                if (--fadeLeft==0) {
+                    if (fadeStep<0) stopMusic();
+                    else gain=1;
+                }
+            }
+            if (pattern>=0) ++patternSamples;
+            if (pattern>=0 && --patternLeft==0) advancePattern();
+        }
+    }
+};
+}

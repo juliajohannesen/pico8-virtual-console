@@ -37,6 +37,8 @@ local sections = {
 
 return function(text)
     local lines, rom, seen = {}, {}, {}
+    -- Omitted music rows must be silent, not four copies of sound 0.
+    for i=0,255 do rom[0x3100+i] = 0x41+i%4 end
     local section, row
     for line in (text:gsub("\r\n", "\n") .. "\n"):gmatch("([^\n]*)\n") do
         local tag = line:match("^__([%w_]+)__$")

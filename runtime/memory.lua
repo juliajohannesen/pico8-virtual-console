@@ -56,6 +56,9 @@ return function(api, machine, rom)
     local function write(addr, value)
         addr = addr%65536
         resolve(addr).bytes[addr%8192+1] = floor(value)%256
+        if addr>=0x3100 and addr<0x4300 and machine.audioWrite then
+            machine.audioWrite(addr,floor(value)%256)
+        end
         if addr>=0x5f00 and addr<0x5f40 and machine.drawWrite then
             machine.drawWrite(addr, reg(addr))
         end

@@ -5,6 +5,53 @@ An unofficial project to run PICO-8 cartridges on Nintendo 3DS using
 a `.p8` cartridge into a standalone title with its own HOME Menu icon and
 save data.
 
+## Standard library test on 3DS
+
+After setup, run `meson compile -C build/meson stdlib` and copy
+`build/meson/p8vc-stdlib.3dsx` to `sdmc:/3ds/p8vc-stdlib/p8vc-stdlib.3dsx`.
+Launch **P8VC Stdlib** from HBL. Orrery uses a coroutine to move four
+planets around the sun. **A** picks new colors. **B** restarts the cart
+with the original colors and shows **RESTARTED** via `stat(6)`.
+**START** exits. The 30 FPS label shows the cart's target rate.
+
+The runtime provides table helpers and iterators, metatables, coroutines,
+turn-based trigonometry, seeded random numbers, byte strings, splitting
+and numeric conversions. `run()` rebuilds the environment and RAM.
+`reset()` restores hardware and drawing registers. `stop()` freezes the
+screen and shows its message on the bottom display.
+
+- Random sequences are reproducible within this runtime and can differ
+  from PICO-8. Arithmetic still uses Lua numbers.
+- `stat()` reports the target frame rate, launch parameter, mixer state
+  and host date/time where available. Memory and CPU are host estimates.
+  Both audio query ranges read the mixer directly, ahead of queued sound.
+- `printh()` writes to the host console only. Clipboard access, custom
+  pause menus and manual `flip()` loops are pending.
+
+## Audio test on 3DS
+
+After setup, run `meson compile -C build/meson audio`. Copy
+`build/meson/p8vc-audio.3dsx` to `sdmc:/3ds/p8vc-audio/p8vc-audio.3dsx`
+and launch **P8VC Audio** from HBL. Signal Deck plays a four-note chime
+at startup. Start with the volume low.
+
+- **Left / Right** selects one of eight waveforms. **A** plays it.
+- **B** fades a two-channel music loop in or out. Try **A** over the loop.
+- **Down** silences the mixer. **START** exits.
+
+The runtime uses libctru NDSP directly. If initialization fails, games
+continue silently with a warning. Check that the console's DSP firmware
+is available to homebrew, typically at `sdmc:/3ds/dspfirm.cdc`. Firmware
+is not included. The host mixer and Azahar's silent fallback are tested.
+Live sound on the 3DS still needs verification.
+
+The first-pass mixer generates 22,050 Hz mono PCM from four voices.
+It reads the cart's packed song and SFX data, including RAM edits.
+`sfx()` supports offsets, lengths, looping and channel selection.
+`music()` supports pattern flags, channel reservations and fades.
+Waveforms and effects are approximations. Custom instruments, filters
+and exact PICO-8 mixing behavior remain pending.
+
 ## Graphics test on 3DS
 
 The graphics test has been verified on hardware and in Azahar.
@@ -34,7 +81,8 @@ from the Homebrew Launcher. The icon, Lua runtime and translated cartridge
 are embedded. For each test, exit the game, overwrite the same file and
 relaunch it. The separate `lovepotion.3dsx` is the bare engine.
 
-Catch eight stars. Move left and right with the D-pad, hold A to boost,
+Catch eight stars. Listen for a chime on each catch and a victory fanfare.
+Move left and right with the D-pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
 
@@ -76,7 +124,7 @@ general fixed-point arithmetic and `#include` are still unsupported.
 The loader decodes `__gfx__`, `__map__`, `__gff__`, `__music__` and `__sfx__`
 into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 64 KiB of RAM and can restore ROM data through `reload()` up to address
-`0x42ff`. External carts, audio playback and persistent saves are pending.
+`0x42ff`. External carts and persistent saves are pending.
 
 - `peek` and `poke` support consecutive bytes. The 2-byte variants use signed
   integers and the 4-byte variants use signed 16.16 values, both little-endian.
@@ -94,13 +142,14 @@ no CPU or memory limits.
 
 Run `meson test -C build/meson --print-errorlogs` for automated tests.
 Install Lua 5.1 or LuaJIT before setup to also execute translated code and
-play through Starfall in the host tests.
+play through Starfall in the host tests. A host C++17 compiler enables
+the mixer tests.
 
 ## Roadmap
 
 1. Expand PICO-8 Lua dialect translation and cartridge compatibility.
 2. Extend graphics, memory mapping, math and input compatibility.
-3. Add audio and persistent cart data.
+3. Refine synthesis and add persistent cart data.
 4. Package games with a command-line builder, then add a cross-platform Qt GUI.
 
 ## Build LÖVE Potion for 3DS

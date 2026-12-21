@@ -2,15 +2,26 @@ local installGraphics = require("graphics")
 local installBits = require("bits")
 local installText = require("text")
 -- Host-independent PICO-8 subset. One machine and one environment per cart.
-local floor, min, max = math.floor, math.min, math.max
+local installLibrary = require("stdlib")
 local parse = require("cartridge")
 local installMemory = require("memory")
 
-return function(text, name)
-    local code, rom = parse(text)
+local dateFields = {"year","month","day","hour","min","sec"}
+local function boot(machine, code, rom, name, audio, parameter, previousKeys)
+    machine.stopped, machine.restart, machine.hz = nil, nil, 30
     local held, pressed = {}, {}
-    local machine = {}
-    local api = {flr=floor, min=min, max=max, abs=math.abs, sqrt=math.sqrt}
+    local api = {}
+    installLibrary(api)
+    if audio then
+        if audio.reset then audio.reset() end
+        machine.audioWrite = audio.write
+        for addr,value in pairs(rom) do
+            if addr>=0x3100 then audio.write(addr,value) end
+        end
+        api.sfx, api.music = audio.sfx, audio.music
+    else
+        api.sfx, api.music = function() end, function() end
+    end
     installMemory(api,machine,rom)
     local ticks = 0
 
@@ -27,19 +38,78 @@ return function(text, name)
 
     installBits(api)
     installText(api,machine)
+    function api.reset()
+        api.memset(0x5f00,0,128)
+        api.poke(0x5f55,0x60,0x20,128)
+        api.pal()
+        api.clip()
+        api.color()
+        api.line()
+    end
     local hz = 30
     api.time = function() return ticks/hz end
     api.t = api.time
-    local chunk = assert(loadstring(code, "@" .. name))
-    setfenv(chunk, api)
-    api.cls()
-    chunk()
-    local update = api._update60 or api._update
-    hz = api._update60 and 60 or 30
-    machine.hz = hz
-    if api._init then api._init() end
+    local clock = os and os.clock
+    local started = clock and clock()
+    function api.stat(id)
+        if id==0 then return collectgarbage("count") end
+        if id==1 and started then return (clock()-started)*hz end
+        if id==4 then return "" end
+        if id==6 then return parameter end
+        if id==7 then return hz end
+        if id>=16 and id<=26 then id=id+30 end
+        if id>=46 and id<=57 then
+            if id==57 then return audio and audio.stat and audio.stat(54)>=0 or false end
+            if audio and audio.stat then return audio.stat(id) end
+            return id<=54 and -1 or 0
+        end
+        if id>=80 and id<=95 and dateFields[id%10+1] and os and os.date then
+            return os.date(id<90 and "!*t" or "*t")[dateFields[id%10+1]]
+        end
+        if id==100 then return nil end
+        if id==110 then return false end
+        return 0
+    end
+
+    -- Unwind the cart, even inside nested coroutines, without exposing
+    -- the host's error handling or swallowing ordinary Lua errors.
+    local control = {}
+    function api.stop(message)
+        machine.stopped = message and api.tostr(message) or "Stopped"
+        error(control,0)
+    end
+    function api.run(param)
+        machine.restart = param or ""
+        error(control,0)
+    end
+    local function resumed(ok,...)
+        if not ok and ... == control then error(control,0) end
+        return ok,...
+    end
+    function api.coresume(co,...) return resumed(coroutine.resume(co,...)) end
+    local function guarded(fn,...)
+        local ok,err = pcall(fn,...)
+        if not ok then
+            if err~=control then error(err,0) end
+            if audio then audio.music(-1); audio.sfx(-1) end
+        end
+    end
+
+    local update
+    guarded(function()
+        local chunk = assert(loadstring(code, "@" .. name))
+        setfenv(chunk, api)
+        api.cls()
+        chunk()
+        update = api._update60 or api._update
+        hz = api._update60 and 60 or 30
+        machine.hz = hz
+        if api._init then api._init() end
+    end)
     local age = {}
-    function machine.step(keys, skip_draw)
+    for i=0,5 do if previousKeys and previousKeys[i] then age[i]=0 end end
+    local function frame(keys, skip_draw)
+        started = clock and clock()
         local delay, interval = api.peek(0x5f5c,2)
         if delay==0 then delay=15 end
         if interval==0 then interval=4 end
@@ -53,5 +123,18 @@ return function(text, name)
         if update then update() end
         if not skip_draw and api._draw then api._draw() end
     end
+    function machine.step(keys,skip_draw)
+        if machine.restart then
+            boot(machine,code,rom,name,audio,machine.restart,keys)
+        elseif not machine.stopped then
+            guarded(frame,keys,skip_draw)
+        end
+    end
+end
+
+return function(text,name,audio)
+    local code,rom = parse(text)
+    local machine = {}
+    boot(machine,code,rom,name,audio,"")
     return machine
 end

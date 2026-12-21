@@ -49,7 +49,7 @@ return function(api, machine)
         end
         if col then api.color(col) end
         local right = x
-        local text = tostring(value):lower()
+        local text = (api.tostr or tostring)(value):lower()
         for i=1,#text do
             local char = text:sub(i,i)
             if char == "\0" then

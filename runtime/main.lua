@@ -13,14 +13,17 @@ local palette = {
 local cart, texture
 local mapped = {}
 local demo = love.filesystem.getInfo("graphics.p8") ~= nil
+local soundTest = love.filesystem.getInfo("audio.p8") ~= nil
+local libraryTest = love.filesystem.getInfo("stdlib.p8") ~= nil
+local audioOK = true
 local elapsed = 0
 local buttons = {dpleft=0, dpright=1, dpup=2, dpdown=3, b=4, a=5}
 local pad, taps = nil, {}
 
 function love.load()
     pad = love.joystick.getJoysticks()[1]
-    local name = demo and "graphics.p8" or "starfall.p8"
-    cart = loadcart(assert(love.filesystem.read(name)),name)
+    local name = libraryTest and "stdlib.p8" or soundTest and "audio.p8" or demo and "graphics.p8" or "starfall.p8"
+    cart = loadcart(assert(love.filesystem.read(name)),name,p8audio)
 end
 
 function love.gamepadpressed(_, key)
@@ -32,13 +35,17 @@ end
 function love.update(dt)
     elapsed = math.min(elapsed+dt, 0.1)
     local period = 1/cart.hz
-    if elapsed < period then return end
+    if elapsed < period then
+        audioOK = p8audio.pump()
+        return
+    end
     while elapsed >= period do
         for key,i in pairs(buttons) do taps[i] = taps[i] or pad:isGamepadDown(key) end
         cart.step(taps, elapsed >= 2*period)
         taps = {}
         elapsed = elapsed-period
     end
+    audioOK = p8audio.pump()
     if not texture then
         texture = love.graphics.newImage(love.image.newImageData(128,128,"rgba8"))
         texture:setFilter("nearest","nearest")
@@ -51,7 +58,24 @@ function love.update(dt)
 end
 
 function love.draw(screen)
-    if screen == "bottom" and demo then
+    if screen == "bottom" and not audioOK then
+        love.graphics.print("Audio unavailable", 24, 188)
+        love.graphics.print("Check sdmc:/3ds/dspfirm.cdc", 24, 208)
+    end
+    if screen == "bottom" and cart.stopped then
+        love.graphics.print(cart.stopped, 24, 70)
+        love.graphics.print("START: exit", 24, 122)
+    elseif screen == "bottom" and libraryTest then
+        love.graphics.print("ORRERY", 24, 32)
+        love.graphics.print("A: change colors", 24, 70)
+        love.graphics.print("B: restart cart", 24, 96)
+        love.graphics.print("START: exit", 24, 122)
+    elseif screen == "bottom" and soundTest then
+        love.graphics.print("AUDIO TEST", 24, 32)
+        love.graphics.print("Left / right: select voice", 24, 70)
+        love.graphics.print("A: play    B: toggle music", 24, 96)
+        love.graphics.print("Down: silence   START: exit", 24, 122)
+    elseif screen == "bottom" and demo then
         love.graphics.print("GRAPHICS TEST", 32, 44)
         love.graphics.print("A: scene / primitives", 32, 88)
         love.graphics.print("B: swap display colors", 32, 114)
