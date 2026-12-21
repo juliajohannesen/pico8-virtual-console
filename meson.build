@@ -130,7 +130,8 @@ if lua.found()
   test('stdlib', lua, args: ['tests/stdlib.lua', stdlib_cart], workdir: meson.project_source_root())
   test('audio', lua, args: ['tests/audio.lua', audio_cart], workdir: meson.project_source_root())
 endif
-if add_languages('cpp', native: true, required: false)
+has_cpp = add_languages('cpp', native: true, required: false)
+if has_cpp
   mixer_test = executable('mixer-test', 'tests/mixer.cpp', native: true,
                           override_options: ['cpp_std=c++17', 'b_ndebug=false'], build_by_default: false)
   mixer_args = []
@@ -141,4 +142,12 @@ if add_languages('cpp', native: true, required: false)
     mixer_args = [audio_ram]
   endif
   test('mixer', mixer_test, args: mixer_args)
+endif
+
+if has_cpp and lua.found()
+  audio_renderer = executable('audio-render', 'tests/conformance/render.cpp',
+    native: true, override_options: ['cpp_std=c++17'], build_by_default: false)
+  test('audio-probes', python,
+    args: [files('tests/conformance/suite.py'), '--smoke', '--renderer', audio_renderer,
+           '--lua', lua.full_path()])
 endif

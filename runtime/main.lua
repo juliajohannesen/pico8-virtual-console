@@ -19,7 +19,7 @@ local mapped = {}
 local demo = love.filesystem.getInfo("graphics.p8") ~= nil
 local soundTest = love.filesystem.getInfo("audio.p8") ~= nil
 local libraryTest = love.filesystem.getInfo("stdlib.p8") ~= nil
-local audioOK = true
+local audioOK, underruns = true, 0
 local elapsed = 0
 local buttons = {dpleft=0, dpright=1, dpup=2, dpdown=3, b=4, a=5}
 local pad, taps = nil, {}
@@ -69,7 +69,6 @@ function love.update(dt)
     elapsed = math.min(elapsed+dt, 0.1)
     local period = 1/cart.hz
     if elapsed < period then
-        audioOK = p8audio.pump()
         return
     end
     while elapsed >= period do
@@ -79,7 +78,7 @@ function love.update(dt)
         taps = {}
         elapsed = elapsed-period
     end
-    audioOK = p8audio.pump()
+    audioOK, underruns = p8audio.deviceStatus()
     if not cart.stopped then frames=frames+1 end
     if seconds>=1 then
         fps,seconds,frames = math.floor(frames/seconds+0.5),0,0
@@ -115,7 +114,8 @@ function love.draw(screen)
         love.graphics.print("Rendered: "..fps.." FPS",24,36)
         love.graphics.print("Target: "..cart.hz.." FPS",24,64)
         love.graphics.print("Lua: "..math.floor(collectgarbage("count")).." KiB",24,92)
-        love.graphics.print("Y: back    START: exit",24,142)
+        love.graphics.print("Audio underruns: "..underruns,24,120)
+        love.graphics.print("Y: back    START: exit",24,154)
     elseif screen=="bottom" and custom then
         love.graphics.print(name:gsub("[^ -~]","?"):sub(1,30),20,36)
         love.graphics.print("D-pad: move    B: O    A: X",20,82)

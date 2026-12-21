@@ -70,25 +70,31 @@ class Mixer {
         startPattern(next);
     }
 
+    static float triangle(float p) { return 1-4*std::abs(p-0.5f); }
+
     float wave(Voice& v, int instrument, float step) {
         float p = v.phase;
         v.phase += step;
         if (v.phase>=1) v.phase -= 1;
         switch (instrument) {
-            case 0: return 1-4*std::abs(p-0.5f);
+            case 0: return triangle(p);
             case 1: return p<0.875f ? p*(2/0.875f)-1 : 15-16*p;
-            case 2: return 2*p-1;
-            case 3: return p<0.5f ? 0.7f : -0.7f;
-            case 4: return p<0.3125f ? 0.9f : -0.41f;
-            case 5: return (p<0.5f ? 0.35f : -0.35f) + 0.6f*(1-4*std::abs(p-0.5f));
+            case 2: return (2*p-1)*(2.0f/3);
+            case 3: return p<0.5f ? 0.5f : -0.5f;
+            case 4: return p<0.3125f ? 0.5f : -0.5f;
+            case 5:
+                // Organ has two unequal triangular peaks per cycle.
+                return p<0.5f ? triangle(2*p)*(2.0f/3)
+                              : triangle(2*p-1)*(4.0f/9)-2.0f/9;
             case 6:
                 seed = seed*1664525u + 1013904223u;
                 v.noise += (float(seed>>16)/32768-1-v.noise)*std::min(step*16,1.0f);
                 return v.noise;
             default:
-                v.detuned += step*1.009f;
+                float second = v.detuned;
+                v.detuned += std::floor(step*(65536-512))/65536;
                 if (v.detuned>=1) v.detuned -= 1;
-                return p + v.detuned - 1;
+                return (2*triangle(p)+triangle(second))/3;
         }
     }
 
@@ -104,11 +110,13 @@ class Mixer {
         int lo = s[index*2], hi = s[index*2+1];
         float step = steps[lo&63], volume = float((hi>>1)&7)/7;
         float t = float(v.elapsed)/size;
-        if (effect==1 && index<31) {
-            step += (steps[s[index*2+2]&63]-step)*t;
-            volume += (float((s[index*2+3]>>1)&7)/7-volume)*t;
+        if (effect==1 && index>0) {
+            // A slide arrives at the marked note from the previous one.
+            step += (steps[s[index*2-2]&63]-step)*(1-t);
+            volume += (float((s[index*2-1]>>1)&7)/7-volume)*(1-t);
         } else if (effect==2) {
-            step *= 1+0.028f*std::sin(v.elapsed*(47.124f/rate));
+            float cycle = v.elapsed*(7.5f/rate)+0.25f;
+            step *= 1+0.015f*triangle(cycle-std::floor(cycle));
         } else if (effect==3) step *= 1-t;
         else if (effect==4) volume *= t;
         else if (effect==5) volume *= 1-t;
@@ -127,7 +135,10 @@ public:
     std::array<uint8_t, 0x1200> ram{};
     std::array<Voice, 4> voices{};
     Mixer() {
-        for (int i=0;i<64;++i) steps[i] = 440.0f/rate * std::exp2((i-33)/12.0f);
+        // Measured from a 64-note triangle sweep in PICO-8 0.2.7.
+        // Phase increments use 16 fractional bits and truncate by octave.
+        constexpr int octave[] = {6216,6584,6976,7392,7832,8296,8796,9320,9876,10460,11080,11696};
+        for (int i=0;i<64;++i) steps[i] = (octave[i%12] >> (5-i/12))/65536.0f;
     }
     int status(int id) const {
         if (id>=46 && id<=49) return voices[id-46].sound;

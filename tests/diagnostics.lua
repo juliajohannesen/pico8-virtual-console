@@ -26,7 +26,7 @@ assert(load('run("next")').restart=="next")
 -- first texture upload and navigating long messages after the cart stops.
 local text,printed,quit
 local noop = function() end
-p8audio = {write=noop,music=noop,sfx=noop,pump=function() return true end}
+p8audio = {write=noop,music=noop,sfx=noop,deviceStatus=function() return true,3 end}
 love = {
     filesystem={
         getInfo=function(path) return path=="game.p8" or nil end,
@@ -55,6 +55,7 @@ for i=1,31 do love.update(1/30) end
 assert(screen():find("custom.p8",1,true))
 love.gamepadpressed(nil,"y")
 assert(screen():find("Rendered: 30 FPS",1,true) and screen():find("Lua:",1,true))
+assert(screen():find("Audio underruns: 3",1,true))
 start("function _update() assert(false,'"..string.rep("a",300).."') end")
 love.update(1/30)
 local before=screen()

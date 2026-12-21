@@ -15,7 +15,45 @@ static bool audible(const std::vector<int16_t>& pcm) {
     return std::any_of(pcm.begin(),pcm.end(),[](int x){ return std::abs(x)>100; });
 }
 
+// Reference values from isolated tones recorded with PICO-8 0.2.7.
+static void checkTimbre() {
+    Mixer m;
+    auto s = m.ram.data()+256;
+    s[65]=32;
+    s[0]=33 | (3<<6);
+    s[1]=15; // full-volume phaser
+    m.sfx(0,0);
+    render(m,1);
+    assert(m.voices[0].phase==1307/65536.0f);
+    assert(m.voices[0].detuned==1296/65536.0f);
+
+    s[0]=33 | (1<<6); // organ
+    m.sfx(0,0);
+    auto pcm = render(m,32*tick);
+    auto magnitude = [&](double frequency) {
+        double real=0,imag=0;
+        for (size_t i=0;i<pcm.size();++i) {
+            double phase=6.283185307179586*frequency*i/rate;
+            real+=pcm[i]*std::cos(phase);
+            imag+=pcm[i]*std::sin(phase);
+        }
+        return std::hypot(real,imag);
+    };
+    double ratio=magnitude(879.5)/magnitude(439.75);
+    assert(ratio>2.4 && ratio<2.6);
+
+    // Slide from a silent higher note into A, even without a following note.
+    s[0]=45; s[1]=0;
+    s[2]=33; s[3]=14 | (1<<4);
+    m.sfx(0,0);
+    render(m,32*tick);
+    auto slide=render(m,32*tick);
+    assert(slide.front()==0);
+    assert(std::abs(slide[100])<150 && audible(slide));
+}
+
 int main(int argc,char** argv) {
+    checkTimbre();
     Mixer m;
     assert(!audible(render(m,512)));
     auto s = m.ram.data()+256;

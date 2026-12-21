@@ -24,6 +24,8 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
 - **D-pad**, **B** and **A** map to directions, O and X. **START** exits.
 - **Y** toggles measured frame uploads per second, the cart's target FPS
   and Lua memory use. Skipped draws during catch-up count only once.
+  **Audio underruns** counts times the worker found the entire playback
+  queue empty after startup. Check whether it increases during a slowdown.
 - Translation errors appear in the build output with the source location.
   A cart load or execution error freezes the last frame and shows details
   on the bottom screen. Use **Up/Down** to scroll. Lua errors include the
@@ -55,6 +57,42 @@ screen and shows its message on the bottom display.
 - `printh()` writes to the host console only. Clipboard access, custom
   pause menus and manual `flip()` loops are pending.
 
+## Audio conformance
+
+With Lua 5.1 or LuaJIT and a native C++17 compiler, the regular Meson
+tests generate a synthetic cart, pack it with the runtime's Lua loader
+and render it through the production mixer. This smoke test checks playback
+and duration without requiring PICO-8 or any game files.
+
+For a full comparison, use a Linux desktop with PICO-8 0.2.7 and Python
+with NumPy. If NumPy is missing, replace `python3` with
+`uv run --no-project --with numpy python` in the commands below.
+Use an absolute path to the PICO-8 executable. For a headless desktop,
+prefix the capture command with `xvfb-run -a`.
+
+```sh
+meson compile -C build/meson audio-render
+python3 tests/conformance/suite.py --pico8 /path/to/pico8
+```
+
+The capture uses a private home directory and SDL disk audio. It trims the
+startup jingle using sync tones. After changing the mixer, rebuild the host
+renderer and reuse the local reference with
+`python3 tests/conformance/suite.py --reuse`. A changed probe cart requires
+a fresh capture. All generated files stay under `build/conformance/` by
+default, including `reference.wav`, `mixer.wav` and `report.json`.
+
+The suite sweeps all 64 pitches for each built-in waveform, checks all
+eight volume levels, exercises the eight effect settings at speeds 6 and
+16, and plays a four-channel chord. Silence and sync are checked directly.
+For the other cases, the report records the waveform pitch, volume or
+effect speed in `case`, the sample range, magnitude spectrogram cosine
+similarity (1 is a match) and RMS level difference in dB after a single
+gain calibration. Positive dB means our mixer is louder. The comparison
+exits nonzero on timing, silence or group threshold failures. Limits track
+the current baseline, including known gaps in noise and arpeggios.
+This test excludes NDSP, physical speakers and phase-sensitive comparisons.
+
 ## Audio test on 3DS
 
 After setup, run `meson compile -C build/meson audio`. Copy
@@ -70,12 +108,17 @@ The runtime uses libctru NDSP directly. If initialization fails, games
 continue silently with a warning. Check that the console's DSP firmware
 is available to homebrew, typically at `sdmc:/3ds/dspfirm.cdc`. Firmware
 is not included. The host mixer and Azahar's silent fallback are tested.
-Live sound on the 3DS still needs verification.
+A native worker refills the three 384-sample buffers on NDSP notifications.
+It runs at higher priority than the Lua game loop on the application core,
+so long frames can be interrupted to supply audio. The mixer lock covers
+one buffer at a time and is released before handing samples to NDSP.
 
 The first-pass mixer generates 22,050 Hz mono PCM from four voices.
 It reads the cart's packed song and SFX data, including RAM edits.
 `sfx()` supports offsets, lengths, looping and channel selection.
 `music()` supports pattern flags, channel reservations and fades.
+Pitch increments, waveform levels, organ harmonics, phaser detuning and
+slide direction were checked against isolated PICO-8 0.2.7 recordings.
 Waveforms and effects are approximations. Custom instruments, filters
 and exact PICO-8 mixing behavior remain pending.
 
