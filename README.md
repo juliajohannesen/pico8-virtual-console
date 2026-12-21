@@ -90,7 +90,10 @@ and 9, and plays a four-channel chord. Separate probes at speeds 1 and
 Vibrato probes repeat four pitches at speeds 1, 5 and 32 to check that
 the modulation continues across notes. A held phaser note after a rest
 checks the beat envelope across a pattern boundary in 48 short windows.
-Silence and sync are checked directly.
+Filter probes cover NOIZ, BUZZ and both strengths of detune, echo and
+dampening. Two custom instruments play the same melody with repeated
+notes, octave jumps and effect 3. One uses a looping sequence and the
+other uses a signed waveform. Silence and sync are checked directly.
 For the other cases, the report records the waveform pitch, volume or
 effect speed in `case`, the sample range, magnitude spectrogram cosine
 similarity (1 is a match) and RMS level difference in dB after a single
@@ -135,8 +138,28 @@ eight pitch adjustments lasting two ticks each. Pitched voices
 crossfade briefly at bend transitions.
 Instrument 6 combines filtered noise and broadband noise using a
 pitch-dependent gain curve fitted to reference levels and autocorrelation.
-Waveforms and effects are approximations. Custom instruments, filters
-and exact PICO-8 mixing behavior remain pending.
+The mixer reads SFX filters and per-channel hardware registers live.
+The low and high nibbles each contain one bit per channel.
+
+| Register | Low nibble | High nibble |
+| --- | --- | --- |
+| `0x5f40` | Half speed and pitch | Half pitch |
+| `0x5f41` | Long echo | Short echo |
+| `0x5f42` | Round toward zero | Round away from zero |
+| `0x5f43` | Strong dampening | Light dampening |
+
+Custom instruments 8–15 use SFX slots 0–7. A sequence transposes
+relative to C-2 and follows its own speed and loop points. Effect 3
+reverses the usual pitch-change retrigger rule for sequences. Waveform
+slots use 64 signed samples and retain the normal pitch drop. The mixer
+supports one level of custom playback. Combined filters, noise, BUZZ
+and detuning remain approximations. Changing half speed during a music
+pattern does not recalculate the current pattern boundary.
+
+To compare by ear, build `carts/filters.p8` with the game target described
+above. In Filter Deck, use **Left / Right** to select a sound, **A** to
+play it, **B** for the dry version and **Down** to stop. The custom
+instruments use a plain triangle for the dry comparison.
 
 ## Graphics test on 3DS
 

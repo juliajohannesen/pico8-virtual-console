@@ -34,3 +34,14 @@ poke(0x3100,8)
 reload(0x3200,0x3200,1)
 ]],"write.p8",audio)
 assert(bytes[0x3100]==8 and bytes[0x3200]==0 and bytes[0x3201]==4)
+loadcart([[
+__lua__
+poke(0x5f40,1,2,3,4)
+]],"hardware.p8",audio)
+for i=0,3 do assert(bytes[0x5f40+i]==i+1) end
+loadcart([[
+__lua__
+poke(0x5f40,1,2,3,4)
+reset()
+]],"reset.p8",audio)
+for i=0,3 do assert(bytes[0x5f40+i]==0) end

@@ -1,6 +1,7 @@
 #pragma once
 #include <3ds.h>
 #include <atomic>
+#include <new>
 #include "mixer.hpp"
 
 // Lua commands and the NDSP worker share the mixer. Only the worker queues PCM.
@@ -82,6 +83,12 @@ static bool openDevice() {
     return true;
 }
 
+// Reconstruct in place to keep the echo buffers off the 3DS stack.
+static void clearMixer() {
+    mixer.~Mixer();
+    new (&mixer) Mixer();
+}
+
 static void shutdown() {
     if (samples) {
         ndspSetCallback(nullptr,nullptr);
@@ -98,7 +105,7 @@ static void shutdown() {
     underruns = 0;
     attempted = false;
     nextBuffer = 0;
-    mixer = Mixer{};
+    clearMixer();
 }
 
 static int deviceStatus(lua_State* L) {
@@ -109,10 +116,10 @@ static int deviceStatus(lua_State* L) {
 
 static int setByte(lua_State* L) {
     int addr = luaL_checkinteger(L,1);
-    if (addr>=0x3100 && addr<0x4300) {
+    if ((addr>=0x3100 && addr<0x4300) || (addr>=0x5f40 && addr<=0x5f43)) {
         int value = luaL_checkinteger(L,2);
         LightLock_Lock(&lock);
-        mixer.ram[addr-0x3100] = value;
+        mixer.write(addr,value);
         LightLock_Unlock(&lock);
     }
     return 0;
@@ -148,7 +155,7 @@ static int status(lua_State* L) {
 }
 static int resetMixer(lua_State*) {
     LightLock_Lock(&lock);
-    mixer = Mixer{};
+    clearMixer();
     LightLock_Unlock(&lock);
     return 0;
 }

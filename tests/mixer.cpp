@@ -172,7 +172,71 @@ static void checkVibrato() {
     checkTick(10);
 }
 
+static void checkHardware() {
+    Mixer m;
+    auto s = m.ram.data()+256;
+    s[0]=24; s[1]=14; s[65]=1;
+    m.write(0x5f40,1);
+    m.sfx(0,0);
+    m.sfx(0,1);
+    render(m,tick);
+    assert(m.status(50)==0 && m.status(51)==1);
+    m.write(0x5f40,0);
+    m.sfx(-1);
+    m.write(0x5f41,0x10);
+    m.sfx(0,0);
+    auto dry = render(m,tick);
+    assert(!audible(render(m,tick)));
+    auto echo = render(m,tick);
+    assert(dry.front()==-7800 && echo.front()==-3900);
+    m.sfx(-1);
+    assert(!audible(render(m,4*tick)));
+
+    for (int mask : {1,16}) {
+        Mixer fx;
+        fx.ram=m.ram;
+        fx.write(0x5f43,mask);
+        fx.sfx(0,0);
+        assert(render(fx,1).front()==(mask==1 ? -1950 : -3900));
+        fx.write(0x5f43,0);
+        fx.write(0x5f42,mask);
+        fx.sfx(0,0);
+        int sample=render(fx,1).front();
+        assert(mask==1 ? sample>-7800 && sample<-5000 : sample<-7800);
+        fx.sfx(-1);
+        fx.sfx(0,1);
+        assert(render(fx,tick)==dry);
+    }
+}
+
+static void checkCustom() {
+    Mixer m;
+    auto s = m.ram.data()+256;
+    auto lead = s+8*68;
+    s[0]=24; s[1]=14; s[65]=1; s[67]=2; // Alternate tone and rest.
+    lead[65]=1;
+    for (int i=0;i<8;++i) {
+        lead[2*i]=i<3 ? 24 : 36;
+        lead[2*i+1]=128|14;
+    }
+    lead[9]|=3<<4; // Retrigger despite unchanged pitch.
+    lead[11]=128;
+    m.sfx(8,0);
+    for (bool expected : {true,false,true,true,true,false,true,false})
+        assert(audible(render(m,tick))==expected);
+    assert(m.status(46)==8);
+
+    s[66]=128; s[67]=0;
+    std::fill_n(s,64,48);
+    m.sfx(8,0);
+    assert(render(m,1).front()==3900);
+    for (int i=0;i<64;++i) m.write(0x3200+i,208);
+    assert(render(m,1).front()==-3900);
+}
+
 int main(int argc,char** argv) {
+    checkHardware();
+    checkCustom();
     checkVibrato();
     checkBends();
     checkPhaserContinuity();

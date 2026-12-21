@@ -1,6 +1,7 @@
 """Compare synthetic PICO-8 music with the production mixer, without game assets."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -20,13 +21,13 @@ def probes():
     sounds, patterns, cases = [], [], []
     position = 0
 
-    def pattern(speed, *voices):
+    def pattern(speed, *voices, flags=0):
         nonlocal position
         ids = []
         for notes in voices:
             assert len(notes) == 32
             ids.append(len(sounds))
-            sounds.append(f'00{speed:02x}0000' + ''.join(
+            sounds.append(f'{flags:02x}{speed:02x}0000' + ''.join(
                 f'{pitch:02x}{inst}{volume}{effect}' for pitch, inst, volume, effect in notes))
         patterns.append('00 ' + ''.join(f'{i:02x}' for i in ids).ljust(8, '4'))
         position += 32 * speed * TICK
@@ -34,6 +35,13 @@ def probes():
     def marker():
         pattern(2, [(33, 0, 7 if i in (0, 1, 4, 5, 10, 11, 12, 13) else 0, 0)
                     for i in range(32)])
+
+    # Reserve instruments 0 and 1. A custom waveform packs pairs of signed
+    # PCM bytes into the usual five hex digits per tracker row.
+    sounds.append('00020004' + '18070241501833024010' + '00000'*28)
+    def pair(byte):
+        return f'{byte%64:02x}{byte//64+(byte&1)*4+(byte>>7)*8:x}{byte//2%8}{byte//16%8}'
+    sounds.append('00008000'+''.join(pair(int(64*math.sin(i*math.pi/16))%256) for i in range(32)))
 
     marker()
     for inst, label in enumerate(WAVES):
@@ -88,6 +96,16 @@ def probes():
     for i in range(48):
         cases.append(('phaser-beat', i, position+(i-24)*8*TICK, 8*TICK))
     pattern(8, [(33, 7, 7, 0)]*24 + [(0, 0, 0, 0)]*8)
+    rest = (0, 0, 0, 0)
+    for label, flags, wave in [('noiz', 2, 6), ('buzz', 4, 0), ('detune', 8, 0),
+                               ('detune', 16, 0), ('echo', 24, 0), ('echo', 48, 0),
+                               ('dampen', 72, 3), ('dampen', 144, 3)]:
+        cases.append((label, flags, position, 24*4*TICK))
+        pattern(4, [(33, wave, 5, 0)]*12+[rest]*20, flags=flags)
+    for inst in (8, 9):
+        cases.append(('custom', inst, position, 24*6*TICK))
+        pattern(6, [(pitch, inst, 5, effect) for pitch, effect in
+                    [(24,0),(24,0),(36,0),(36,3),(24,3),(24,0)]*4]+[rest]*8)
     marker()
     patterns[-1] = '04' + patterns[-1][2:]
     cart = ['pico-8 cartridge // http://www.pico-8.com', 'version 42', '__lua__',
@@ -187,7 +205,7 @@ def compare(cases, reference, mixer):
                 raise SystemExit('Expected silence at volume zero')
             continue
         a, b = spectrum(x), spectrum(y)
-        if group=='noise':
+        if group in ('noise', 'noiz'):
             a, b = noise_bands(a), noise_bands(b)
         score = (a*b).sum()/max(1, np.linalg.norm(a)*np.linalg.norm(b))
         delta = 20*np.log10(max(1, rms(y))/max(1, rms(x)))
