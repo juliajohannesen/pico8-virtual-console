@@ -18,8 +18,8 @@ Catch eight stars. Move left and right with the D-pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
 
-The Starfall 3DSX with bitwise input checks and a printed score has been
-tested on physical 3DS hardware and in Azahar. Both earlier CIA demos also
+The Starfall 3DSX with the shared memory model and tile-based score bar
+has been tested on physical 3DS hardware and in Azahar. Both earlier CIA demos also
 ran on hardware and in Azahar. To build Starfall as a CIA explicitly,
 run `meson compile -C build/meson runtime-cia`. Check for a conflicting
 title ID (`000400000F8C7200`) before installing.
@@ -51,18 +51,34 @@ The runtime draws a small original ASCII font directly into screen memory.
 Letter case shares one glyph set. Extended P8SCII, most text controls,
 general fixed-point arithmetic and `#include` are still unsupported.
 
-The runtime decodes `__gfx__`, ignores `__label__` and rejects other data
-sections. It implements a subset of drawing, sprite, memory, timing and
-input functions. Each cart has a private environment. Only use trusted
-carts since there are no CPU or memory limits.
+## Cartridge memory
 
-Run `meson test -C build/meson --print-errorlogs` for compiler tests.
+The loader decodes `__gfx__`, `__map__`, `__gff__`, `__music__` and `__sfx__`
+into cartridge ROM. It ignores `__label__`. Each cart starts with its own
+64 KiB of RAM and can restore ROM data through `reload()` up to address
+`0x42ff`. External carts, audio playback and persistent saves are pending.
+
+- `peek` and `poke` support consecutive bytes. The 2-byte variants use signed
+  integers and the 4-byte variants use signed 16.16 values, both little-endian.
+  The transpiler accepts `@addr`, `%addr` and `$addr` for these reads.
+- `memcpy` supports overlapping ranges. `memset` fills a range with one byte.
+- `mget`, `mset`, `map`, `fget` and `fset` use the same bytes as direct RAM
+  access. By default, map rows 32–63 share the lower half of the sprite sheet.
+  Starfall uses layer-filtered tiles for the score bar and reloads them on B.
+- Registers `0x5f54–0x5f57` control the sprite, screen and map windows and map
+  width. The pen, cursor, out-of-bounds reads and button repeat delays also
+  use RAM. Other hardware registers are only partially emulated.
+
+Each cart has a private environment. Only use trusted carts since there are
+no CPU or memory limits.
+
+Run `meson test -C build/meson --print-errorlogs` for automated tests.
 Install Lua 5.1 or LuaJIT before setup to also execute translated code and
 play through Starfall in the host tests.
 
 ## Roadmap
 
-1. Expand PICO-8 Lua dialect translation and cartridge section support.
+1. Expand PICO-8 Lua dialect translation and cartridge compatibility.
 2. Extend graphics, memory mapping, math and input compatibility.
 3. Add audio and persistent cart data.
 4. Package games with a command-line builder, then add a cross-platform Qt GUI.

@@ -37,6 +37,10 @@ x += 5 ]]
 local function check(ok)
  if not ok then failed_check() end
 end
+poke2(0x4301,-123)
+check(%0x4301==-123 and 13%5==3)
+poke4(0x4303,-2.5)
+check($0x4303==-2.5 and @(0x4303+1)==128)
 check(1|2^^3&1==3)
 check(1<<1+2==8 and 16>>1>>2==2)
 check(0xffff==-1 and 0b0.1==0.5)

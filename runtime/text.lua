@@ -31,10 +31,11 @@ for char, pattern in pairs(rows) do
 end
 
 return function(api)
-    local cx, cy, margin = 0, 0, 0
+    local margin = 0
     function api.cursor(x,y,col)
-        local oldx, oldy = cx, cy
-        cx, cy, margin = x, y, x
+        local oldx, oldy = api.peek(0x5f26,2)
+        api.poke(0x5f26,x,y)
+        margin = x
         if col then api.color(col) end
         return oldx, oldy
     end
@@ -42,7 +43,7 @@ return function(api)
     function api.print(value,x,y,col)
         local newline = y == nil
         if newline then
-            col, x, y = x, cx, cy
+            col, x, y = x, api.peek(0x5f26,2)
         else
             margin = x
         end
@@ -69,7 +70,7 @@ return function(api)
             end
         end
         if newline then x, y = margin, y+6 end
-        cx, cy = x, y
+        api.poke(0x5f26,x,y)
         return right
     end
 end

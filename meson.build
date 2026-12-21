@@ -36,7 +36,8 @@ cart = custom_target(
   output: 'starfall.p8',
   command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT@'],
 )
-game = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/bits.lua', 'runtime/text.lua', cart]
+game = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/bits.lua', 'runtime/text.lua',
+        'runtime/cartridge.lua', 'runtime/memory.lua', cart]
 custom_target(
   'runtime',
   input: game,
@@ -56,6 +57,7 @@ custom_target(
 
 lua = find_program('lua5.1', 'luajit', required: false)
 if lua.found()
+  test('memory', lua, args: ['tests/memory.lua'], workdir: meson.project_source_root())
   test('runtime', lua, args: ['tests/runtime.lua', cart], workdir: meson.project_source_root())
 endif
 

@@ -8,7 +8,7 @@ local function byte(c, index)
 end
 
 assert(not pcall(cart, "love.event.quit()"))
-assert(not pcall(cart, "x=1\n__music__"))
+assert(not pcall(cart, "x=1\n__unknown__"))
 assert(not pcall(cart, "x=1\n__gfx__\n123"))
 assert(not pcall(cart, "\27Lua"))
 local isolated = cart([[

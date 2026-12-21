@@ -35,6 +35,7 @@ PRECEDENCE = {
 }
 BITS = {"&": "band", "|": "bor", "^^": "bxor", "<<": "shl", ">>": "shr",
         ">>>": "lshr", "<<>": "rotl", ">><": "rotr"}
+READS = {"@": "peek", "%": "peek2", "$": "peek4", "~": "__p8bits.bnot"}
 COMPOUND = {"+=", "-=", "*=", "/=", "%=", "^=", "..=", "\\="} | {op+"=" for op in BITS}
 
 
@@ -137,11 +138,11 @@ class Parser:
     def expr(self, minimum=1):
         first = self.current
         op = first.text
-        if op in ("-", "not", "#", "@", "~"):
+        if op in ("-", "not", "#") or op in READS:
             self.take()
             self.expr(11)
-            if op in ("@", "~"):
-                first.text = "peek(" if op == "@" else "__p8bits.bnot("
+            if op in READS:
+                first.text = READS[op] + "("
                 self.tokens[self.i-1].suffix += ")"
         elif self.accept("function"):
             self.function_body()
