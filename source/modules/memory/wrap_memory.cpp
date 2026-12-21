@@ -15,7 +15,7 @@ Memory& memory(lua_State* L) {
 int integer(lua_State* L, int index) {
     double n = luaL_checknumber(L,index);
     if (!std::isfinite(n)) luaL_error(L,"invalid memory argument");
-    return int(std::fmod(std::floor(n),65536.0));
+    return int(std::floor(n>=-65536 && n<65536 ? n : std::fmod(n,65536.0)));
 }
 int address(lua_State* L, int index) { return uint16_t(integer(L,index)); }
 int count(lua_State* L, int index, int limit) {

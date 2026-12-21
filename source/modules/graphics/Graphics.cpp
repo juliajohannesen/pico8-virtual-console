@@ -68,8 +68,25 @@ struct Raster {
         // Tilemaps and 1:1 sprites avoid divisions and out-of-range tests.
         if (!fx && !fy && w==sw && h==sh && !(flags&2) &&
             sx>=0 && sy>=0 && sx+w<=128 && sy+h<=128) {
+            const int start=max(0,l-x), end=min(w,r-x);
+            // Whole map tiles normally line up with byte boundaries. Read each
+            // pair once and preserve the destination under transparent pixels.
+            // Keep ordered single-pixel writes when windows alias.
+            if (src!=dst && !((sx|x|start|end)&1) && start<end) {
+                for (int j=max(0,t-y);j<min(h,b-y);++j) {
+                    auto from=src+(sy+j)*64+(sx+start)/2;
+                    auto to=dst+(y+j)*64+(x+start)/2;
+                    for (int i=start;i<end;i+=2,++to) {
+                        unsigned pair=*from++;
+                        int a=palette[pair&15], b=palette[pair>>4];
+                        if (a<16 || b<16)
+                            *to=(a<16 ? a : *to&15) | (b<16 ? b<<4 : *to&240);
+                    }
+                }
+                return;
+            }
             for (int j=max(0,t-y);j<min(h,b-y);++j)
-                for (int i=max(0,l-x);i<min(w,r-x);++i) {
+                for (int i=start;i<end;++i) {
                     int c=palette[pixel(src,sx+i,sy+j)];
                     if (c<16) put(dst,x+i,y+j,c);
                 }

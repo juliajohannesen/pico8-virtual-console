@@ -29,7 +29,9 @@ Text& text(lua_State* L) {
     return *static_cast<Text*>(lua_touserdata(L,lua_upvalueindex(1)));
 }
 int coord(lua_State* L,int arg) {
-    return int(std::clamp(std::floor(luaL_checknumber(L,arg)),-1e7,1e7));
+    double n=luaL_checknumber(L,arg);
+    if (!std::isfinite(n)) luaL_error(L,"invalid text argument");
+    return int(std::clamp(std::floor(n),-1e7,1e7));
 }
 int cursor(lua_State* L) {
     auto& t=text(L);

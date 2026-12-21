@@ -184,3 +184,13 @@ custom_target('native-game', input: native_runtime + [selected_cart],
     output: 'p8vc-native.3dsx',
     command: [find_program('aux/3dsx/build.sh'), native[0], native[1], '@OUTPUT@', 'P8VC Native', '@INPUT@'],
     console: true)
+
+scheduler_test = executable('scheduler-test', 'tests/scheduler.cpp',
+    'source/modules/audio/wrap_audio.cpp', 'source/modules/memory/Memory.cpp',
+    include_directories: include_directories('source', 'runtime'),
+    dependencies: embedded_lua, native: true, build_by_default: false,
+    override_options: ['cpp_std=c++17', 'b_ndebug=false'])
+test('scheduler', scheduler_test)
+test('native-replay', python,
+    args: ['-B', files('tests/native/check.py'), host, cart, graphics_cart, audio_cart, stdlib_cart],
+    workdir: meson.project_source_root())
