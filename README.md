@@ -6,6 +6,23 @@ PICO-8 dialect support). The 3DS frontend uses libctru, Citro2D/Citro3D
 and NDSP. A headless executable runs the same code for regression tests.
 Cartridges are preprocessed at build time with vendored shrinko8.
 
+## Desktop packages without a 3DS toolchain
+
+The Qt builder uses a bundled prebuilt ARM runtime by default. Cartridge builds
+do not invoke Meson, Ninja, Toolbx, CMake, devkitARM, or a network downloader.
+The standalone Python driver can also be used directly:
+
+```sh
+python3 -B builder/standalone/build.py \
+  --cart carts/stdlib.p8 --build-dir build/standalone \
+  --formats cia 3dsx --title Stdlib --vc-candidate
+```
+
+A source checkout needs Python and Pillow; a packaged Windows application uses
+its bundled Python environment. See `builder/standalone/README.md` for the
+bundle layout, tool provenance, and maintainer-only runtime refresh commands.
+The remaining sections describe full-source and maintainer builds.
+
 ## Setup
 
 On the host, install Meson 0.60+, Ninja, Python 3.8+, C and C++17 compilers

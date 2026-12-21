@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Integration test for the bundled, Meson/Toolbx-free package builder."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import cia_banner
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "builder" / "runtime" / "arm" / "p8vc.elf"
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="p8vc-standalone-test-") as temporary:
+        temporary = Path(temporary)
+        # Stage the same resource tree used by a packaged application. The
+        # driver must not reach back into the source checkout for modules or data.
+        resources = temporary / "resources"
+        for name in ("compiler", "runtime"):
+            shutil.copytree(ROOT / name, resources / name,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        (resources / "aux").mkdir(parents=True)
+        shutil.copytree(ROOT / "aux" / "cia", resources / "aux" / "cia",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (resources / "builder").mkdir()
+        shutil.copytree(ROOT / "builder" / "runtime", resources / "builder" / "runtime")
+        shutil.copytree(ROOT / "builder" / "standalone", resources / "builder" / "standalone")
+        bundled_driver = resources / "builder" / "standalone" / "build.py"
+
+        output = temporary / "build with spaces"
+        empty_path = temporary / "empty-path"
+        empty_path.mkdir()
+        environment = os.environ.copy()
+        environment["PATH"] = str(empty_path)
+        command = [
+            sys.executable,
+            "-B",
+            str(bundled_driver),
+            "--mode", "game",
+            "--cart", str(ROOT / "carts" / "stdlib.p8"),
+            "--build-dir", str(output),
+            "--formats", "cia", "3dsx",
+            "--title", "Standalone Test",
+            "--publisher", "P8VC",
+            "--internal-title", "P8VCTest",
+            "--product-code", "P8VT",
+            "--unique-id", "0xF8C74",
+            "--vc-candidate",
+        ]
+        result = subprocess.run(command, env=environment, text=True, capture_output=True, timeout=90)
+        if result.returncode:
+            print(result.stdout)
+            print(result.stderr, file=sys.stderr)
+            raise AssertionError(f"standalone builder exited with {result.returncode}")
+
+        cia_path = output / "p8vc-game.cia"
+        hbl_path = output / "p8vc-game.3dsx"
+        assert cia_path.stat().st_size > 100_000
+        assert hbl_path.stat().st_size > 100_000
+        cia = cia_path.read_bytes()
+        assert hbl_path.read_bytes()[:4] == b"3DSX"
+
+        ncch = sum((cia_banner.u32(cia, offset) + 63) & ~63 for offset in (0, 8, 12, 16))
+        assert cia[ncch + 0x100:ncch + 0x104] == b"NCCH"
+        assert cia[ncch + 0x18F] & 4, "homebrew NCCH should remain unencrypted"
+        assert int.from_bytes(cia[ncch + 0x118:ncch + 0x120], "little") == 0x000400000F8C7400
+        assert cia[ncch + 0x150:ncch + 0x15A] == b"CTR-H-P8VT"
+        assert cia[ncch + 0x200:ncch + 0x208] == b"P8VCTest"
+        smdh = cia_banner.extract_exefs(cia)[b"icon"]
+        assert "Standalone Test".encode("utf-16-le") in smdh
+        cia_banner.check_icon(cia, ROOT / "aux" / "cia" / "vc-icon-frame.png")
+
+        models, cwav = cia_banner.extract_banner(cia)
+        assert set(models) == {0, 10}
+        assert len(models[0]) == 167_168
+        assert len(models[10]) == 33_152
+        cia_banner.inspect_candidate(models[0])
+        cia_banner.inspect_locale(models[10])
+        assert hashlib.sha256(cwav).hexdigest() == (
+            "6345ffc2fb343cbbfcb480c9f2302e1a4dd2b5a26893c25425eb5cbf07d73a41"
+        )
+        cia_banner.check_hover(cwav, cia_banner.check_capture(temporary))
+
+        manifest = json.loads((output / "p8vc-standalone.json").read_text(encoding="utf-8"))
+        assert manifest["engine"] == "standalone"
+        assert manifest["artifacts"] == ["p8vc-game.cia", "p8vc-game.3dsx"]
+        assert manifest["runtime_sha256"] == hashlib.sha256(RUNTIME.read_bytes()).hexdigest()
+        assert not list(output.glob(".standalone-*")), "temporary staging directory was not cleaned"
+
+        print(f"Standalone CIA: {len(cia)} bytes; 3DSX: {hbl_path.stat().st_size} bytes")
+        print("Verified with no Meson, Ninja, Toolbx, or other executables in PATH")
+        print("Verified SMDH title, official VC icon frame, CGFX slots, and authentic CWAV")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
