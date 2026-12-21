@@ -36,13 +36,29 @@ cart = custom_target(
   output: 'starfall.p8',
   command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT@'],
 )
-game = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/bits.lua', 'runtime/text.lua',
-        'runtime/cartridge.lua', 'runtime/memory.lua', cart]
+runtime_files = ['runtime/conf.lua', 'runtime/main.lua', 'runtime/pico.lua', 'runtime/bits.lua', 'runtime/text.lua',
+        'runtime/cartridge.lua', 'runtime/memory.lua', 'runtime/graphics.lua']
+game = runtime_files + [cart]
+graphics_cart = custom_target(
+  'graphics-cart',
+  input: 'carts/graphics.p8',
+  output: 'graphics.p8',
+  command: [python, files('compiler/p8.py'), '@INPUT@', '@OUTPUT@'],
+)
+custom_target(
+  'graphics',
+  input: runtime_files + [graphics_cart],
+  output: 'p8vc-graphics.3dsx',
+  command: [find_program('aux/3dsx/build.sh'), lovepotion[0], lovepotion[2], '@OUTPUT@',
+            'P8VC Graphics', '@INPUT@'],
+  build_by_default: true,
+  console: true,
+)
 custom_target(
   'runtime',
   input: game,
   output: 'p8vc-runtime.3dsx',
-  command: [find_program('aux/3dsx/build.sh'), lovepotion[0], lovepotion[2], '@OUTPUT@', '@INPUT@'],
+  command: [find_program('aux/3dsx/build.sh'), lovepotion[0], lovepotion[2], '@OUTPUT@', 'P8VC Starfall', '@INPUT@'],
   build_by_default: true,
   console: true,
 )
@@ -57,6 +73,7 @@ custom_target(
 
 lua = find_program('lua5.1', 'luajit', required: false)
 if lua.found()
+  test('graphics', lua, args: ['tests/graphics.lua', graphics_cart], workdir: meson.project_source_root())
   test('memory', lua, args: ['tests/memory.lua'], workdir: meson.project_source_root())
   test('runtime', lua, args: ['tests/runtime.lua', cart], workdir: meson.project_source_root())
 endif

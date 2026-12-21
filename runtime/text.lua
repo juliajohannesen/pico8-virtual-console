@@ -30,7 +30,7 @@ for char, pattern in pairs(rows) do
     glyphs[char] = dots
 end
 
-return function(api)
+return function(api, machine)
     local margin = 0
     function api.cursor(x,y,col)
         local oldx, oldy = api.peek(0x5f26,2)
@@ -64,7 +64,7 @@ return function(api)
                     y = y-6
                 end
                 local dots = glyphs[char] or glyphs["?"]
-                for j=1,#dots,2 do api.pset(x+dots[j],y+dots[j+1]) end
+                for j=1,#dots,2 do machine.textPixel(x+dots[j],y+dots[j+1]) end
                 x = x+4
                 right = math.max(right,x)
             end

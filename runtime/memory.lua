@@ -56,6 +56,9 @@ return function(api, machine, rom)
     local function write(addr, value)
         addr = addr%65536
         resolve(addr).bytes[addr%8192+1] = floor(value)%256
+        if addr>=0x5f00 and addr<0x5f40 and machine.drawWrite then
+            machine.drawWrite(addr, reg(addr))
+        end
         if addr>=0x5f54 and addr<=0x5f56 then remap() end
     end
     function api.peek(addr, count)
@@ -165,9 +168,10 @@ return function(api, machine, rom)
         local _,width,height = layout()
         tx,ty,sx,sy = floor(tx or 0),floor(ty or 0),floor(sx or 0),floor(sy or 0)
         local drawZero = floor(reg(0x5f36)/8)%2==1
+        local ox,oy = sx-api.peek2(0x5f28),sy-api.peek2(0x5f2a)
         -- Cull whole tiles before entering the per-pixel sprite renderer.
-        for j=max(0,floor(-sy/8),-ty),min(floor(h or height)-1,floor((127-sy)/8),height-ty-1) do
-            for i=max(0,floor(-sx/8),-tx),min(floor(w or width)-1,floor((127-sx)/8),width-tx-1) do
+        for j=max(0,floor(-oy/8),-ty),min(floor(h or height)-1,floor((127-oy)/8),height-ty-1) do
+            for i=max(0,floor(-ox/8),-tx),min(floor(w or width)-1,floor((127-ox)/8),width-tx-1) do
                 local n = api.mget(tx+i,ty+j)
                 if (n~=0 or drawZero) and (not layers or layers==0 or api.band(api.fget(n),layers)~=0) then
                     api.spr(n,sx+i*8,sy+j*8)

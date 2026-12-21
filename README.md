@@ -5,6 +5,26 @@ An unofficial project to run PICO-8 cartridges on Nintendo 3DS using
 a `.p8` cartridge into a standalone title with its own HOME Menu icon and
 save data.
 
+## Graphics test on 3DS
+
+The graphics test has been verified on hardware and in Azahar.
+
+Build with `meson compile -C build/meson graphics` after setup. Copy
+`build/meson/p8vc-graphics.3dsx` to `sdmc:/3ds/p8vc-graphics/p8vc-graphics.3dsx`
+and launch **P8VC Graphics** in HBL. Both this test and Starfall are
+included in the default build.
+
+- **A** switches between Violet Tide, a ringed planet over a lake, and a
+  labeled chart of shapes, patterns, clipping and sprite scaling.
+- **B** swaps the display palette while retaining the framebuffer.
+- **START** exits.
+
+The runtime supports `line`, `rect`, `rrect`, `circ`, `oval`, their applicable
+filled variants, `sspr`, `camera`, `clip`, `pal`, `palt` and `fillp`. Lines and
+curves use integer pixel rounding and may differ from PICO-8 at the edges.
+Inverted shapes, fill patterns embedded in color arguments and `tline` are
+not implemented.
+
 ## Play Starfall
 
 After the Meson setup below, run `meson compile -C build/meson`. Copy
