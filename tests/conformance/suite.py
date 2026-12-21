@@ -117,9 +117,8 @@ def render(args, path):
     text, cases, size = probes()
     cart = path/'probes.p8'
     cart.write_text(text)
-    ram, pcm = path/'audio.bin', path/'mixer.raw'
-    subprocess.run([args.lua, 'tests/conformance/pack.lua', cart, ram], cwd=ROOT, check=True)
-    subprocess.run([args.renderer.resolve(), ram, pcm], check=True)
+    pcm = path/'mixer.raw'
+    subprocess.run([args.renderer.resolve(), cart, pcm], check=True)
     data = pcm.read_bytes()
     if not (size <= len(data)//2 < size+384 and any(data[:1024])):
         raise SystemExit('Mixer did not render the expected pattern sequence')
@@ -251,7 +250,6 @@ def report(path, results):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--renderer', type=Path, default=ROOT/'build/meson/audio-render')
-    cli.add_argument('--lua', default=shutil.which('luajit') or 'lua5.1')
     cli.add_argument('--out', type=Path, default=ROOT/'build/conformance')
     mode = cli.add_mutually_exclusive_group(required=True)
     mode.add_argument('--smoke', action='store_true')

@@ -1,4 +1,4 @@
-package.path = "runtime/?.lua;" .. package.path
+package.path = "tests/reference/?.lua;runtime/?.lua;" .. package.path
 local g, machine = {}, {}
 require("bits")(g)
 require("memory")(g,machine,{})

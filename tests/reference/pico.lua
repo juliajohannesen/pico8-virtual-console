@@ -1,4 +1,5 @@
 local installGraphics = require("graphics")
+local installNumbers = require("numbers")
 local installBits = require("bits")
 local installText = require("text")
 -- Host-independent PICO-8 subset. One machine and one environment per cart.
@@ -12,6 +13,7 @@ local function boot(machine, code, rom, name, audio, parameter, previousKeys)
     local held, pressed = {}, {}
     local api = {}
     installLibrary(api)
+    installNumbers(api)
     if machine.seed then api.srand(machine.seed) end
     if audio then
         if audio.reset then audio.reset() end

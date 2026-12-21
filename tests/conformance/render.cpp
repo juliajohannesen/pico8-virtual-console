@@ -1,12 +1,21 @@
 // Render the same packed music and SFX RAM used on the 3DS.
-#include "../../runtime/audio/mixer.hpp"
+#include "modules/audio/Mixer.hpp"
+#include "modules/memory/Memory.hpp"
+#include "core/Cartridge.hpp"
+#include <iostream>
 #include <fstream>
 
 int main(int argc, char** argv) {
     if (argc!=3) return 1;
     p8::Mixer mixer;
-    std::ifstream input(argv[1],std::ios::binary);
-    if (!input.read(reinterpret_cast<char*>(mixer.ram.data()),mixer.ram.size())) return 1;
+    p8::Memory memory;
+    p8::Cartridge cart;
+    std::string error;
+    if (!cart.load(argv[1],"",memory,error)) {
+        std::cerr << error << '\n';
+        return 1;
+    }
+    std::copy_n(memory.rom.data()+0x3100,mixer.ram.size(),mixer.ram.begin());
     std::ofstream out(argv[2],std::ios::binary);
     mixer.music(0);
     int16_t block[384];

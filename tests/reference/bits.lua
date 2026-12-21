@@ -10,7 +10,7 @@ local function signed(n)
     return n >= 2147483648 and n - modulus or n
 end
 
--- LÖVE Potion and LuaJIT provide Lua BitOp. Plain Lua 5.1 does not.
+-- Use Lua BitOp where available.
 local function intersection(x, y)
     if bit then return bit.band(x, y) % modulus end
     local mask, out = 1, 0

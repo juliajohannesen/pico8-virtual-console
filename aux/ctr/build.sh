@@ -4,7 +4,7 @@ exec toolbox run --container devkitpro bash -l -s -- "$@" <<'BUILD'
 set -euo pipefail
 work=$1
 elf=$2
-assets=$3
+icon=$3
 project=$(dirname "$4")
 shift 4
 sources=()
@@ -16,7 +16,5 @@ IFS=';'
     -DCMAKE_BUILD_TYPE=Release "-DP8VC_SOURCES=${sources[*]}"
 cmake --build "$work"
 cp "$work/p8vc.elf" "$elf"
-mkdir -p "$work/assets/romfs"
-python "$project/icon.py" "$work/assets/icon.png"
-tar -cf "$assets" -C "$work/assets" icon.png romfs
+python "$project/icon.py" "$icon"
 BUILD

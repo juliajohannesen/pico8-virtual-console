@@ -1,4 +1,4 @@
-package.path = "runtime/?.lua;" .. package.path
+package.path = "tests/reference/?.lua;runtime/?.lua;" .. package.path
 local file = assert(io.open(arg[1]))
 local source = file:read("*a")
 file:close()

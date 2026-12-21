@@ -1,5 +1,5 @@
-package.path = "runtime/?.lua;" .. package.path
-local loadcart = require("runtime.pico")
+package.path = "tests/reference/?.lua;runtime/?.lua;" .. package.path
+local loadcart = require("pico")
 local function cart(code)
     return loadcart("__lua__\n"..code, "test.p8")
 end

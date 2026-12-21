@@ -1,5 +1,5 @@
 #pragma once
-#include "audio/mixer.hpp"
+#include "Mixer.hpp"
 struct lua_State;
 namespace p8 {
 // The worker renders from a private mirror. Never call Lua while holding the lock.

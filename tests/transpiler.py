@@ -95,7 +95,7 @@ check(pget(5,0)==7)
         output = transpile(HEADER + code)
         self.assertEqual(output.count("\n"), code.count("\n")+3)
         driver = """
-package.path = 'runtime/?.lua;' .. package.path
+package.path = 'tests/reference/?.lua;runtime/?.lua;' .. package.path
 local loadcart = require('pico')
 local source = io.read('*a')
 loadcart(source,'bits.p8')

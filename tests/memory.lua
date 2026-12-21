@@ -1,4 +1,4 @@
-package.path = "runtime/?.lua;" .. package.path
+package.path = "tests/reference/?.lua;runtime/?.lua;" .. package.path
 local parse = require("cartridge")
 local installMemory = require("memory")
 local loadcart = require("pico")

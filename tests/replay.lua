@@ -1,6 +1,6 @@
 -- Run from the project root with a translated text cartridge.
 -- stdout is deterministic. CPU timings go to stderr and exclude hashing.
-package.path = "runtime/?.lua;"..package.path
+package.path = "tests/reference/?.lua;runtime/?.lua;"..package.path
 local file = assert(io.open((assert(arg[1], "expected translated .p8"))))
 local cart = require("pico")(file:read("*a"),"game.p8",nil,nil,1)
 file:close()

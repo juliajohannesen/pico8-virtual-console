@@ -1,9 +1,30 @@
 # PICO-8 Virtual Console for Nintendo 3DS
 
-An unofficial project to run PICO-8 cartridges on Nintendo 3DS using
-[LÖVE Potion](https://github.com/lovebrew/lovepotion). The goal is to turn
-a `.p8` cartridge into a standalone title with its own HOME Menu icon and
-save data.
+An unofficial C++17 runtime that executes translated PICO-8 cartridges
+with embedded Lua 5.1. The 3DS frontend uses libctru, Citro2D/Citro3D
+and NDSP. A headless executable runs the same code for regression tests.
+
+## Setup
+
+On the host, install Meson 0.60+, Ninja, Python 3.8+, C and C++17 compilers
+and pkg-config. Meson checks for Lua 5.1 development files and otherwise
+downloads the SHA-256-pinned Lua 5.1.5 source for the host. LuaJIT or a
+Lua 5.1 executable enables additional reference tests.
+
+The 3DS build runs in a Toolbx container named `devkitpro`. With devkitPro's
+pacman repositories configured in an Arch-based container, install the
+toolchain and packaging utilities once.
+
+```sh
+toolbox run --container devkitpro sudo pacman -S --needed \
+  cmake ninja pkgconf curl libarchive python-pillow 3ds-dev 3ds-liblua51
+meson setup build/meson
+meson compile -C build/meson
+meson test -C build/meson --print-errorlogs
+```
+
+The default build creates demo 3DSX files. The host tests can run without
+the toolbox by omitting the compile step.
 
 ## Build your own cartridge
 
@@ -22,11 +43,10 @@ FTPD to `sdmc:/3ds/p8vc-game/p8vc-game.3dsx` and launch **P8VC Game** from
 HBL. The 3DSX embeds the translated cart and its original Lua source.
 
 - **D-pad**, **B** and **A** map to directions, O and X. **START** exits.
-- **Y** toggles a roughly one-second sample of simulated ticks and frame
-  uploads per second, skipped draws, discarded elapsed time and mean times
-  per update, draw, texture upload and presentation call. Presentation
-  includes any blocking in `love.graphics.present`. The last row shows
-  Lua memory and total audio underruns since startup.
+- **Y** toggles the timing overlay. Compare simulated ticks per second
+  with the target rate. Uploads count distinct frames sent to the GPU.
+  The display reports mean update, draw, texture upload and GPU frame wait
+  times, discarded elapsed time, Lua memory and cumulative audio underruns.
 - Translation errors appear in the build output with the source location.
   A cart load or execution error freezes the last frame and shows details
   on the bottom screen. Use **Up/Down** to scroll. Lua errors include the
@@ -35,14 +55,51 @@ HBL. The 3DSX embeds the translated cart and its original Lua source.
 This target accepts text cartridges only. PNG cartridges, multi-file
 `#include` projects and some PICO-8 APIs are still unsupported.
 
+## CIA packaging
+
+Use `meson compile -C build/meson cia` for the selected game or
+`meson compile -C build/meson runtime-cia` for Starfall. The build downloads
+verified Linux x86-64 releases of makerom 0.19.0 and bannertool 1.2.3.
+Both packages use a project icon and a silent HOME Menu banner.
+
+| Output | Title ID |
+| --- | --- |
+| `p8vc-game.cia` | `000400000F8C7300` |
+| `p8vc-runtime.cia` | `000400000F8C7200` |
+
+Check for a conflicting installed title before installing. All selected
+games currently share one ID, so installing another game replaces the
+previous one. The original counter demo used a different ID.
+
+## Runtime layout
+
+- `source/core` owns the cart, interpreter, scheduler and per-cart state.
+- `source/modules` implements memory, graphics, text, audio, math and
+  controls. Files named `wrap_*.cpp` expose operations to Lua.
+- `runtime` contains trusted Lua helpers for table and string operations,
+  coroutines, lifecycle control and source diagnostics.
+- `platform/ctr` handles RomFS, input polling, display and the NDSP worker.
+  Each simulated tick runs update and draw. Catch-up presents only the last
+  frame and caps the backlog at 100 ms.
+- `platform/host` replays deterministic inputs. `tests/reference` holds
+  the earlier Lua implementation for comparison. It stays out of RomFS.
+
 ## Headless replay
 
-Run `luajit -joff tests/replay.lua build/meson/game.p8 > build/baseline.csv`
-after building a game. The replay uses seed 1 and scripted Celeste controls
-for 300 ticks. It records Adler-32 checksums of logical RAM, packed screen
-and display palette on tick 1 and every 30 ticks. Compare CSVs with `diff`.
-Host CPU timings on stderr exclude hashing, hardware presentation and audio.
-Run both versions with the same interpreter and translated cart.
+```sh
+meson compile -C build/meson native-host game-cart
+build/meson/native-host runtime build/meson/game.p8 300 > build/native.csv
+luajit -joff tests/replay.lua build/meson/game.p8 300 > build/reference.csv
+diff -u build/reference.csv build/native.csv
+```
+
+Both runners use seed 1 and scripted input for 300 ticks. Each records
+Adler-32 checksums of logical RAM, packed screen and display palette on
+tick 1 and every 30 ticks. The native runner advances a silent mixer.
+The Lua reference omits audio and can differ on games that query its
+state. LuaJIT and Lua 5.1 may also differ on numeric edge cases.
+Native timing on stderr excludes hashing and display. Use the hardware
+overlay to evaluate actual frame pacing.
 
 ## Standard library test on 3DS
 
@@ -69,8 +126,8 @@ screen and shows its message on the bottom display.
 
 ## Audio conformance
 
-With Lua 5.1 or LuaJIT and a native C++17 compiler, the regular Meson
-tests generate a synthetic cart, pack it with the runtime's Lua loader
+The regular Meson tests generate a synthetic cart, decode it with the
+native cartridge loader
 and render it through the production mixer. This smoke test checks playback
 and duration without requiring PICO-8 or any game files.
 
@@ -166,14 +223,12 @@ supports one level of custom playback. Combined filters, noise, BUZZ
 and detuning remain approximations. Changing half speed during a music
 pattern does not recalculate the current pattern boundary.
 
-To compare by ear, build `carts/filters.p8` with the game target described
-above. In Filter Deck, use **Left / Right** to select a sound, **A** to
+To compare by ear, run `meson compile -C build/meson filters` and launch
+`p8vc-filters.3dsx`. In Filter Deck, use **Left / Right** to select a sound, **A** to
 play it, **B** for the dry version and **Down** to stop. The custom
 instruments use a plain triangle for the dry comparison.
 
 ## Graphics test on 3DS
-
-The graphics test has been verified on hardware and in Azahar.
 
 Build with `meson compile -C build/meson graphics` after setup. Copy
 `build/meson/p8vc-graphics.3dsx` to `sdmc:/3ds/p8vc-graphics/p8vc-graphics.3dsx`
@@ -193,23 +248,17 @@ not implemented.
 
 ## Play Starfall
 
-After the Meson setup below, run `meson compile -C build/meson`. Copy
+After setup, run `meson compile -C build/meson`. Copy
 **only** `build/meson/p8vc-runtime.3dsx` via FTPD to
 `sdmc:/3ds/p8vc-runtime/p8vc-runtime.3dsx` and launch **P8VC Starfall**
-from the Homebrew Launcher. The icon, Lua runtime and translated cartridge
+from the Homebrew Launcher. The icon, native runtime and translated cartridge
 are embedded. For each test, exit the game, overwrite the same file and
-relaunch it. The separate `lovepotion.3dsx` is the bare engine.
+relaunch it.
 
 Catch eight stars. Listen for a chime on each catch and a victory fanfare.
 Move left and right with the D-pad, hold A to boost,
 press B to restart, and press START to quit. The top screen displays the
 128×128 framebuffer at 240×240. The bottom screen shows the controls.
-
-The Starfall 3DSX with the shared memory model and tile-based score bar
-has been tested on physical 3DS hardware and in Azahar. Both earlier CIA demos also
-ran on hardware and in Azahar. To build Starfall as a CIA explicitly,
-run `meson compile -C build/meson runtime-cia`. Check for a conflicting
-title ID (`000400000F8C7200`) before installing.
 
 ## Cartridge transpiler
 
@@ -269,67 +318,4 @@ the mixer tests.
 1. Expand PICO-8 Lua dialect translation and cartridge compatibility.
 2. Extend graphics, memory mapping, math and input compatibility.
 3. Refine synthesis and add persistent cart data.
-4. Package games with a command-line builder, then add a cross-platform Qt GUI.
-
-## Build LÖVE Potion for 3DS
-
-The build patches LÖVE Potion 3.0.2 to mount the embedded game for
-installed titles, use the SD card for saves and allow exiting with audio
-disabled. A native texture method uploads the indexed framebuffer.
-
-On an Arch-based Toolbx container named `devkitpro` with the devkitPro
-pacman repositories configured, install the build dependencies once:
-
-```sh
-toolbox run --container devkitpro sudo pacman -S --needed \
-  git cmake ninja patch pkgconf tar curl libarchive python-pillow 3ds-dev 3ds-liblua51 3ds-curl 3ds-lz4 \
-  3ds-physfs 3ds-libvorbisidec 3ds-libmodplug 3ds-box2d 3ds-libjpeg-turbo \
-  3ds-libpng 3ds-zlib 3ds-libogg
-```
-
-Install Python 3.8+, Meson 0.60 or newer and Ninja on the host. From the repository
-root, configure once and build the test 3DSX:
-
-```sh
-meson setup build/meson
-meson compile -C build/meson
-```
-
-Meson runs the 3DS build in the `devkitpro` toolbox. The first build fetches
-pinned LÖVE Potion and lua-https commits, then uses upstream CMake to
-cross-compile the runtime. The sources and intermediate files stay in the
-target's private build directory.
-
-The underlying `lovepotion` target publishes three files:
-
-- `build/meson/lovepotion.elf` is the linked ARM executable.
-- `build/meson/lovepotion.3dsx` targets the Homebrew Launcher.
-- `build/meson/lovepotion-assets.tar` contains the runtime RomFS and icon.
-
-For subsequent builds, run `meson compile -C build/meson`. To refetch the sources and rebuild from scratch, run
-`meson setup --wipe build/meson` before compiling.
-
-## Build and test the counter CIA
-
-After Meson setup, run:
-
-```sh
-meson compile -C build/meson cia
-```
-
-This opt-in target downloads SHA-256-verified Linux x86-64 releases of
-makerom 0.19.0 and bannertool 1.2.3. It embeds the Lua files in
-`tests/romfs/` alongside the runtime assets. Editing the Lua files only
-requires repackaging.
-
-Install `build/meson/p8vc-test.cia` in Azahar or on a homebrew-enabled 3DS.
-The test uses a fixed title ID of `000400000F8C7100`. Check for a conflicting
-installed title before installing. The package uses the LÖVE Potion icon
-and a silent banner. Audio is disabled for this test.
-
-1. Launch **P8VC Test** and check for **hello from romfs!** on the top screen.
-2. Press **A** and check that the counter increments and the bottom screen
-   confirms the save.
-3. Press **START** to quit, then relaunch and verify the same count appears.
-
-The counter lives at `sdmc:/3ds/p8vc/p8vc-romfs-test/counter.txt`.
+4. Add per-game title IDs and artwork, then a cross-platform Qt builder.

@@ -1,4 +1,4 @@
-package.path = "runtime/?.lua;" .. package.path
+package.path = "tests/reference/?.lua;runtime/?.lua;" .. package.path
 local loadcart = require("pico")
 local function cart(source,audio)
     return loadcart("__lua__\n"..source,"library.p8",audio)
