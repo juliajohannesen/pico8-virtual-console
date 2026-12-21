@@ -123,7 +123,8 @@ void Display::setPreview(const RestorePoint& point) {
 }
 
 // The bottom framebuffer stays visible between UI changes.
-void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus, float opacity) {
+void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus, float opacity,
+                         float progress) {
     C2D_TargetClear(bottom,C2D_Color32(18,35,74,255));
     C2D_SceneBegin(bottom);
     if (menu!=Menu::Play && (cached!=menu || cachedFocus!=focus)) {
@@ -183,6 +184,20 @@ void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus
             label("Restore point loaded.",112,.56f,260,black);
         } else if (menu==Menu::ConfirmReset) {
             label("Reset the game?\nUnsaved progress will be lost.",111,.54f,264,black);
+        } else if (menu==Menu::Loading) {
+            label(stats,96,.49f,264,black);
+            const int x=progressBar.x, y=progressBar.y, w=progressBar.w, h=progressBar.h;
+            C2D_DrawRectSolid(x,y,0,w,h,C2D_Color32(62,118,70,255));
+            C2D_DrawRectSolid(x+1,y+1,0,w-2,h-2,C2D_Color32(178,198,178,255));
+            C2D_DrawRectSolid(x+1,y+1,0,w-2,1,C2D_Color32(120,146,120,255));
+            C2D_DrawRectSolid(x+1,y+h-2,0,w-2,1,C2D_Color32(219,230,219,255));
+            int filled=progressWidth(progress);
+            if (filled>0) {
+                int fx=x+2, fy=y+2, fh=h-4;
+                C2D_DrawRectSolid(fx,fy,0,filled,fh,C2D_Color32(39,210,87,255));
+                C2D_DrawRectSolid(fx,fy,0,filled,2,C2D_Color32(155,239,173,255));
+                C2D_DrawRectSolid(fx,fy+fh-2,0,filled,2,C2D_Color32(29,170,75,255));
+            }
         } else {
             label(stats,110,.49f,264,black);
         }

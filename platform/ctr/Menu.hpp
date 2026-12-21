@@ -20,6 +20,7 @@ constexpr Box createPoint{6,72,160,95}, loadPoint{174,11,140,218};
 constexpr Box dialog{20,19,280,201};
 constexpr Box cancel{20,178,140,42}, confirm{160,178,140,42}, footer{20,178,280,42};
 constexpr Box savedImage{120,59,80,72}, loadImage{33,65,68,62}, slotImage{188,49,112,101};
+constexpr Box progressBar{40,118,240,16};
 
 enum class Action { None, Resume, Reset, Save, Load, Cancel, Confirm };
 constexpr Action hit(Menu menu,int x,int y,bool available=false) {
@@ -91,6 +92,9 @@ struct MenuInput {
 
 constexpr float menuOpacity(double elapsed) {
     return float(std::clamp(elapsed / 0.200, 0.0, 1.0));
+}
+constexpr int progressWidth(float progress) {
+    return int(std::clamp(progress,0.f,1.f)*(progressBar.w-4)+.5f);
 }
 
 // Resume lifts the pause shade. Reset instead hides the old frame completely

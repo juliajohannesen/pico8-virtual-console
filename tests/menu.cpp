@@ -36,6 +36,9 @@ int main() {
     static_assert(menuOpacity(.1)==.5f);
     static_assert(menuOpacity(.2)==1);
     static_assert(menuOpacity(1)==1);
+    static_assert(progressWidth(-1)==0 && progressWidth(0)==0);
+    static_assert(progressWidth(.5f)==118);
+    static_assert(progressWidth(1)==236 && progressWidth(2)==236);
 
     static_assert(pauseShade(1)==155 && pauseShade(0)==0);
     static_assert(resetShade(pauseShade(1),menuOpacity(0))==155);

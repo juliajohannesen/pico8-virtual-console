@@ -54,6 +54,7 @@ void run() {
     std::unique_ptr<p8::Machine> candidate;
     std::unique_ptr<p8::AudioState> previousAudio;
     size_t cursor=0;
+    float loadProgress=0;
     char message[128]{};
     auto returnToMenu=[&]() {
         menu=Menu::Pause;
@@ -131,8 +132,7 @@ void run() {
             while (!cancel && ok && cursor<masks.size() && now()<until) {
                 ok=candidate->step(masks[cursor++]) && candidate->stopped.empty();
             }
-            std::snprintf(message,sizeof message,"Loading restore point... %u%%",
-                unsigned(cursor*100/std::max<size_t>(1,masks.size())));
+            loadProgress=float(cursor)/float(std::max<size_t>(1,masks.size()));
             refresh=true;
             if (cancel || !ok || cursor==masks.size()) {
                 audio->replay(false);
@@ -195,6 +195,7 @@ void run() {
                         candidate=std::make_unique<p8::Machine>(audio.get());
                         boot(*candidate,slot->history().seed);
                         cursor=0;
+                        loadProgress=0;
                         menu=Menu::Loading;
                         input.focus={Action::Cancel};
                         std::snprintf(message,sizeof message,"Loading restore point...");
@@ -214,7 +215,7 @@ void run() {
                 float progress=p8::menuOpacity(now()-fadeStart);
                 opacity=closing ? fadeFrom*(1-progress) : progress;
                 if (restored && refresh) display->upload(*machine);
-                display->drawBottom(menu,message,false,input.focus,opacity);
+                display->drawBottom(menu,message,false,input.focus,opacity,loadProgress);
                 display->present(restart ? p8::resetShade(p8::pauseShade(fadeFrom),progress)
                                          : p8::pauseShade(opacity));
                 refresh=false;

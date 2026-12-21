@@ -20,7 +20,8 @@ public:
     bool init();
     void upload(Machine&);
     void setPreview(const RestorePoint&);
-    void drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus = {}, float opacity = 1);
+    void drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus = {}, float opacity = 1,
+                    float progress = 0);
     void present(unsigned shade);
     ~Display();
 };
