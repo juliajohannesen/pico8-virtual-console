@@ -102,7 +102,12 @@ until reset or load and keeps the existing point.
 Use `meson compile -C build/meson cia` for the selected game or
 `meson compile -C build/meson runtime-cia` for Starfall. The build downloads
 verified Linux x86-64 releases of makerom 0.19.0 and bannertool 1.2.3.
-Both packages use a project icon and a silent HOME Menu banner.
+The HOME Menu icon and silent banner show a cartridge with the cart's
+`__label__` art. Starfall uses its star and ship sprites. Other carts
+without artwork use the P8 mark. The banner uses the first line of
+`__meta:title__` or the leading Lua title comment, falling back to the
+package name. The default SMDH names remain **P8VC Game** and
+**P8VC Starfall**, both published by **P8VC**.
 
 | Output | Title ID |
 | --- | --- |
@@ -112,6 +117,36 @@ Both packages use a project icon and a silent HOME Menu banner.
 Check for a conflicting installed title before installing. All selected
 games currently share one ID, so installing another game replaces the
 previous one. The original counter demo used a different ID.
+
+### Preview the HOME Menu artwork
+
+Run `meson compile -C build/meson game-presentation runtime-presentation`
+to render both previews without compiling the runtime or downloading CIA
+tools. Each prefix (`game` or `runtime`) produces a 48×48 `-icon.png`, a
+256×128 `-banner.png` and a `-title.json` in the build directory. The CIA
+targets consume these same files. To set both the selected game's SMDH
+name and banner title, use `meson configure build/meson -Dcia_title="My Game"`.
+Clear the override with `-Dcia_title=`. This leaves the 3DSX and Starfall
+runtime package unchanged.
+
+For a standalone preview, pass a text cart and output prefix. This
+example writes `build/preview/demo-icon.png`, `demo-banner.png` and
+`demo-title.json`.
+
+```sh
+toolbox run --container devkitpro python -B aux/cia/presentation.py \
+  carts/starfall.p8 build/preview/demo --profile runtime
+toolbox run --container devkitpro python -B tests/cia_presentation.py
+```
+
+With Pillow installed locally, `python3` also works. The CLI and Python
+`generate(cart_path, output, **options)` function support `game` (default)
+and `runtime` profiles. Use `--title` for both titles, `--display-title`
+for just the artwork and `--publisher` for the SMDH publisher. The JSON
+contains `short_title`, `long_title`, `publisher` and `display_title`.
+The pixel font renders up to two lines of uppercase ASCII, abbreviating
+long titles and replacing unsupported glyphs. Use a short ASCII display
+title for non-Latin names. SMDH text keeps Unicode within the field limits.
 
 ## Runtime layout
 
@@ -372,4 +407,4 @@ A host C++17 compiler enables the mixer tests.
 1. Expand PICO-8 Lua dialect and cartridge compatibility.
 2. Extend graphics, memory mapping, math and input compatibility.
 3. Refine synthesis and add persistent cart data.
-4. Add per-game title IDs and artwork, then a cross-platform Qt builder.
+4. Add per-game title IDs, then a cross-platform Qt builder.

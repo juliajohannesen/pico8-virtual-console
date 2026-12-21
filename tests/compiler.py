@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import unittest
@@ -96,6 +97,69 @@ class CompilerTests(unittest.TestCase):
         run = subprocess.run([Z8LUA, str(code)], capture_output=True, text=True, timeout=5)
         self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
         self.assertIn("ok", run.stdout)
+
+    def test_depfile_tracks_nested_includes(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        library = root / "lib dir"
+        library.mkdir()
+        leaf = library / "leaf.lua"
+        leaf.write_text("function leaf()\n return 7\nend\n")
+        middle = library / "middle.lua"
+        middle.write_text("#include leaf.lua\nfunction middle()\n return leaf()\nend\n")
+        cart = root / "main.p8"
+        cart.write_text(HEADER + "#include lib dir/middle.lua\nassert(middle()==7)\n")
+        out, depfile = root / "out cart.p8", root / "out cart.d"
+        result = subprocess.run(
+            [sys.executable, "-B", str(COMPILER), str(cart), str(out),
+             "--depfile", str(depfile)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = depfile.read_text()
+        target, separator, dependencies = text.partition(": ")
+        self.assertEqual(separator, ": ")
+        self.assertEqual(target, str(out).replace(" ", "\\ "))
+        tokens = []
+        current = ""
+        index = 0
+        while index < len(dependencies):
+            char = dependencies[index]
+            if char == "\\" and index + 1 < len(dependencies):
+                current += dependencies[index + 1]
+                index += 2
+            elif char == "$" and index + 1 < len(dependencies) and dependencies[index + 1] == "$":
+                current += "$"
+                index += 2
+            elif char.isspace():
+                if current:
+                    tokens.append(current)
+                    current = ""
+                index += 1
+            else:
+                current += char
+                index += 1
+        if current:
+            tokens.append(current)
+        self.assertEqual(
+            set(tokens),
+            {os.path.normpath(str(cart)), os.path.normpath(str(middle)),
+             os.path.normpath(str(leaf))},
+        )
+
+        before = out.stat().st_mtime_ns
+        leaf.write_text("function leaf()\n return 8\nend\n")
+        os.utime(leaf, ns=(before + 1_000_000_000, before + 1_000_000_000))
+        result = subprocess.run(
+            [sys.executable, "-B", str(COMPILER), str(cart), str(out),
+             "--depfile", str(depfile)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(out.stat().st_mtime_ns, before)
+        self.assertIn("return 8", out.read_text())
+        self.assertIn("lib\\ dir/leaf.lua", depfile.read_text())
 
     def test_missing_lua_section_is_rejected(self):
         source = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n__gfx__\nff00\n"

@@ -5,20 +5,26 @@ set -euo pipefail
 export LC_ALL=C
 work=$1
 mkdir -p "$work"
+echo 'P8VC_PROGRESS cia.stage'
 stage=$(mktemp -d "$PWD/$work/stage.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cp "$2" "$stage/runtime.elf"
-cp "$3" "$stage/icon.png"
-cp "$4" "$stage/title.rsf"
+cp "$3" "$stage/title.rsf"
+output="$PWD/$4"
+cp "$5" "$stage/icon.png"
+cp "$6" "$stage/banner.png"
+cp "$7" "$stage/title.json"
+shift 7
 mkdir -p "$stage/romfs/game"
-title=$5
-output="$PWD/$6"
-cp "$7" "$stage/romfs/game/game.p8"
-cp "$8" "$stage/romfs/game/game.src"
-shift 8
-cp "$@" "$stage/romfs/game/"
+cp "$1" "$stage/romfs/game/game.p8"
+cp "$2" "$stage/romfs/game/game.src"
+shift 2
+if (( $# )); then
+    cp "$@" "$stage/romfs/game/"
+fi
 cd "$work"
 
+echo 'P8VC_PROGRESS cia.tools'
 # Cache verified Linux x86-64 release archives in Meson's private directory.
 fetch() {
     local url=$1 hash=$2 file=${1##*/}
@@ -37,19 +43,24 @@ cd "$stage"
 banner=./bannertool-1.2.3-linux/bannertool
 chmod +x ./makerom "$banner"
 
-python - <<'PY'
+echo 'P8VC_PROGRESS cia.icon'
+python - "$banner" <<'PY'
+import json
+import subprocess
+import sys
 import wave
-from PIL import Image
-with Image.open("icon.png") as icon:
-    banner = Image.new("RGB", (256, 128), "#191929")
-    icon = icon.convert("RGBA").resize((96, 96), Image.Resampling.NEAREST)
-    banner.paste(icon, (80, 16), icon)
-    banner.save("banner.png")
+
+with open("title.json", encoding="utf-8") as source:
+    title = json.load(source)
+subprocess.run([sys.argv[1], "makesmdh", "-s", title["short_title"],
+                "-l", title["long_title"], "-p", title["publisher"],
+                "-i", "icon.png", "-o", "icon.icn"], check=True)
 with wave.open("silent.wav", "wb") as sound:
     sound.setparams((1, 2, 16000, 0, "NONE", "NONE"))
     sound.writeframes(bytes(3200))
 PY
-"$banner" makesmdh -s "$title" -l "$title" -p "P8VC" -i icon.png -o icon.icn
+echo 'P8VC_PROGRESS cia.banner'
 "$banner" makebanner -i banner.png -a silent.wav -o banner.bnr
+echo 'P8VC_PROGRESS cia.makerom'
 ./makerom -f cia -rsf title.rsf -elf runtime.elf -icon icon.icn -banner banner.bnr -o "$output"
 BUILD

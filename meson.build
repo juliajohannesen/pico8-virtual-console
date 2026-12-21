@@ -19,6 +19,10 @@ host = executable('native-host', core, 'platform/host/main.cpp',
     include_directories: include_directories('source'),
     dependencies: z8lua_dep, native: true, build_by_default: false,
     override_options: ['cpp_std=c++17', 'optimization=2'])
+screen_capture = executable('screen-capture', core, 'platform/host/screen.cpp',
+    include_directories: include_directories('source'),
+    dependencies: z8lua_dep, native: true, build_by_default: false,
+    override_options: ['cpp_std=c++17', 'optimization=2'])
 native = custom_target('native',
     input: files('aux/ctr/CMakeLists.txt', 'aux/ctr/icon.py',
                  'platform/ctr/main.cpp', 'platform/ctr/Menu.hpp', 'platform/ctr/Display.cpp', 'platform/ctr/Display.hpp',
@@ -27,6 +31,7 @@ native = custom_target('native',
     command: [find_program('aux/ctr/build.sh'), '@PRIVATE_DIR@', '@OUTPUT0@', '@OUTPUT1@', '@INPUT@'],
     depend_files: files('aux/ctr/build.sh') + z8lua_raw_sources, console: true)
 
+runtime_dir = meson.project_source_root() / 'runtime'
 runtime_files = files('runtime/diagnostics.lua', 'runtime/stdlib.lua', 'runtime/environment.lua')
 if get_option('menu_icons') != ''
   foreach icon : ['resume', 'reset', 'save']
@@ -40,6 +45,10 @@ if get_option('menu_audio') != ''
 endif
 pack_3dsx = find_program('aux/3dsx/build.sh')
 pack_cia = find_program('aux/cia/build.sh')
+# Keep the host-only test setup usable without Toolbx or Pillow.
+toolbox = find_program('toolbox', required: false)
+renderer = toolbox.found() ? [toolbox, 'run', '--container', 'devkitpro', 'python'] : [python]
+presentation = files('aux/cia/presentation.py')
 compiler_files = files(
     'compiler/p8.py',
     'compiler/shrinko8/utils.py', 'compiler/shrinko8/media_utils.py',
@@ -51,6 +60,55 @@ compiler_files = files(
     'compiler/shrinko8/pico_constfold.py', 'compiler/shrinko8/pico_output.py',
     'compiler/shrinko8/pico_rename.py', 'compiler/shrinko8/pico_export.py',
     'compiler/shrinko8/pico_cart.py')
+
+metadata_py = files('aux/cia/metadata.py')[0]
+game_metadata_run = run_command(python, '-B', metadata_py, 'resolve', '--mode', 'game',
+    '--game-title=' + get_option('game_title'),
+    '--cia-title=' + get_option('cia_title'),
+    '--game-publisher=' + get_option('game_publisher'),
+    '--game-internal-title=' + get_option('game_internal_title'),
+    '--game-product-code=' + get_option('game_product_code'),
+    '--game-unique-id=' + get_option('game_unique_id'),
+    check: false)
+if game_metadata_run.returncode() != 0
+  error('Invalid game metadata:\n' + game_metadata_run.stderr().strip())
+endif
+game_metadata = game_metadata_run.stdout().split('\n')
+if game_metadata.length() < 5
+  error('aux/cia/metadata.py did not return complete game metadata')
+endif
+game_display_title = game_metadata[0]
+game_publisher = game_metadata[1]
+game_internal_title = game_metadata[2]
+game_product_code = game_metadata[3]
+game_unique_id = game_metadata[4]
+
+runtime_metadata_run = run_command(python, '-B', metadata_py, 'resolve', '--mode', 'runtime',
+    check: false)
+if runtime_metadata_run.returncode() != 0
+  error('Invalid runtime metadata:\n' + runtime_metadata_run.stderr().strip())
+endif
+runtime_metadata = runtime_metadata_run.stdout().split('\n')
+if runtime_metadata.length() < 5
+  error('aux/cia/metadata.py did not return complete runtime metadata')
+endif
+runtime_display_title = runtime_metadata[0]
+runtime_publisher = runtime_metadata[1]
+runtime_internal_title = runtime_metadata[2]
+runtime_product_code = runtime_metadata[3]
+runtime_unique_id = runtime_metadata[4]
+
+# A custom game icon applies only to the selected game's CIA HOME Menu entry.
+# The 3DSX/HBL icon remains the generated project icon from aux/ctr/icon.py.
+game_custom_icon = []
+if get_option('game_icon') != ''
+  game_custom_icon = custom_target('game-custom-icon',
+      input: get_option('game_icon'),
+      output: 'game-custom-icon.png',
+      command: renderer + ['-B', files('aux/cia/icon.py'), '@INPUT@', '@OUTPUT@'],
+      depend_files: files('aux/cia/icon.py'), console: true)
+endif
+
 carts = {}
 foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graphics',
                         'audio': 'Audio', 'stdlib': 'Stdlib', 'filters': 'Filters'}
@@ -58,22 +116,51 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
   cart_target = custom_target(name == 'runtime' ? 'runtime-cart' : name + '-cart',
       input: name == 'game' ? get_option('cart') : 'carts/' + stem + '.p8',
       output: [stem + '.p8', stem + '.src'],
-      command: [python, '-B', files('compiler/p8.py'), '@INPUT@', '@OUTPUT0@', '--debug-source', '@OUTPUT1@'],
+      command: [python, '-B', files('compiler/p8.py'), '@INPUT@', '@OUTPUT0@',
+                '--debug-source', '@OUTPUT1@', '--depfile', '@DEPFILE@'],
+      depfile: stem + '.d',
       depend_files: compiler_files)
   carts += {name: cart_target[0]}
   inputs = [cart_target[0], cart_target[1]] + runtime_files
+  if name == 'game'
+    display_title = game_display_title
+    publisher = game_publisher
+    metadata = {'TITLE': game_internal_title, 'PRODUCT_CODE': game_product_code, 'UNIQUE_ID': game_unique_id}
+  elif name == 'runtime'
+    display_title = runtime_display_title
+    publisher = runtime_publisher
+    metadata = {'TITLE': runtime_internal_title, 'PRODUCT_CODE': runtime_product_code, 'UNIQUE_ID': runtime_unique_id}
+  else
+    display_title = 'P8VC ' + title
+    publisher = 'P8VC'
+  endif
   custom_target(name, input: inputs, output: 'p8vc-' + name + '.3dsx',
-      command: [pack_3dsx, native[0], native[1], '@OUTPUT@', 'P8VC ' + title, '@INPUT@'],
+      command: [pack_3dsx, native[0], native[1], '@OUTPUT@', display_title, publisher, '@INPUT@'],
       depend_files: files('aux/3dsx/build.sh'), build_by_default: name != 'game', console: true)
 
   if name == 'game' or name == 'runtime'
     # Keep the original counter test slot (0xF8C71) untouched.
-    metadata = name == 'game' ? {'TITLE': 'P8VCGame', 'CODE': 'P8VG', 'ID': '0xF8C73'} : {'TITLE': 'P8VCRun', 'CODE': 'P8VR', 'ID': '0xF8C72'}
     spec = configure_file(input: 'aux/cia/title.rsf.in', output: name + '.rsf', configuration: metadata)
+    screen = custom_target(name + '-screen',
+        input: cart_target[0],
+        output: name + '-screen.raw',
+        command: [screen_capture, runtime_dir, '@INPUT@', '60', '@OUTPUT@'])
+    home = custom_target(name + '-presentation',
+        input: [cart_target[0], screen],
+        output: [name + '-icon.png', name + '-banner.png', name + '-title.json'],
+        command: renderer + ['-B', presentation, '@INPUT0@', name, '--profile', name,
+                             '--screen', '@INPUT1@',
+                             '--title=' + display_title,
+                             '--publisher=' + publisher],
+        depend_files: presentation + compiler_files)
+    cia_icon = home[0]
+    if name == 'game' and get_option('game_icon') != ''
+      cia_icon = game_custom_icon[0]
+    endif
     custom_target(name == 'game' ? 'cia' : 'runtime-cia',
         input: inputs, output: 'p8vc-' + name + '.cia',
-        command: [pack_cia, '@PRIVATE_DIR@', native[0], native[1], spec,
-                  'P8VC ' + title, '@OUTPUT@', '@INPUT@'],
+        command: [pack_cia, '@PRIVATE_DIR@', native[0], spec, '@OUTPUT@',
+                  cia_icon, home[1], home[2], '@INPUT@'],
         depend_files: files('aux/cia/build.sh'), console: true)
   endif
 endforeach
@@ -82,6 +169,8 @@ lua_shell = executable('z8lua-shell', 'tests/z8lua_shell.cpp', dependencies: z8l
     native: true, override_options: ['cpp_std=c++17'], build_by_default: false)
 test('compiler', python,
      args: ['-B', files('tests/compiler.py'), lua_shell])
+test('backend-metadata', python,
+     args: ['-B', files('tests/backend_metadata.py')])
 
 lua = find_program('lua5.1', 'luajit', required: false)
 reference_carts = {}
@@ -132,6 +221,7 @@ menu_test = executable('menu-test', 'tests/menu.cpp', native: true, build_by_def
     override_options: ['cpp_std=c++17', 'b_ndebug=false'])
 test('menu', menu_test)
 test('menu-audio', python, args: ['-B', files('tests/menu_audio.py')])
+test('cia-presentation', python, args: ['-B', files('tests/cia_presentation.py')])
 test('native-replay', python,
     args: ['-B', files('tests/native/check.py'), host, carts['runtime'], carts['graphics'], carts['audio'], carts['stdlib']],
     workdir: meson.project_source_root())
@@ -141,3 +231,4 @@ restore_test = executable('restore-test', core, 'tests/restore.cpp',
     native: true, build_by_default: false, override_options: ['cpp_std=c++17','b_ndebug=false'])
 test('restore', restore_test, args: [meson.current_build_dir() / 'test-slots',
      files('tests/native/restore.p8')[0], carts['runtime']], workdir: meson.project_source_root())
+
