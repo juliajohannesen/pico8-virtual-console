@@ -112,6 +112,7 @@ if get_option('game_icon') != ''
 endif
 
 carts = {}
+cart_targets = [] # newer Meson does not build these from test arguments alone
 foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graphics',
                         'audio': 'Audio', 'stdlib': 'Stdlib', 'filters': 'Filters'}
   stem = name == 'runtime' ? 'starfall' : name
@@ -123,6 +124,7 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
       depfile: stem + '.d',
       depend_files: compiler_files)
   carts += {name: cart_target[0]}
+  cart_targets += cart_target
   inputs = [cart_target[0], cart_target[1]] + runtime_files
   if name == 'game'
     display_title = game_display_title
@@ -236,13 +238,14 @@ test('menu-audio', python, args: ['-B', files('tests/menu_audio.py')])
 test('cia-presentation', python, args: ['-B', files('tests/cia_presentation.py')])
 test('native-replay', python,
     args: ['-B', files('tests/native/check.py'), host, carts['runtime'], carts['graphics'], carts['audio'], carts['stdlib']],
-    workdir: meson.project_source_root())
+    depends: cart_targets, workdir: meson.project_source_root())
 
 restore_test = executable('restore-test', core, 'tests/restore.cpp',
     include_directories: include_directories('source'), dependencies: z8lua_dep,
     native: true, build_by_default: false, override_options: ['cpp_std=c++17','b_ndebug=false'])
 test('restore', restore_test, args: [meson.current_build_dir() / 'test-slots',
-     files('tests/native/restore.p8')[0], files('tests/native/flip_restore.p8')[0], carts['runtime']], workdir: meson.project_source_root())
+     files('tests/native/restore.p8')[0], files('tests/native/flip_restore.p8')[0], carts['runtime']],
+     depends: cart_targets, workdir: meson.project_source_root())
 
 if get_option('builder').enabled()
   subdir('builder')
