@@ -33,11 +33,10 @@ native = custom_target('native',
 
 runtime_dir = meson.project_source_root() / 'runtime'
 runtime_files = files('runtime/diagnostics.lua', 'runtime/stdlib.lua', 'runtime/environment.lua')
-if get_option('menu_icons') != ''
-  foreach icon : ['resume', 'reset', 'save']
-    runtime_files += files(get_option('menu_icons') / ('icon_' + icon + '_00.bclim'))
-  endforeach
-endif
+menu_icons_dir = get_option('menu_icons') != '' ? get_option('menu_icons') : runtime_dir / 'icons'
+foreach icon : ['resume', 'reset', 'save']
+  runtime_files += files(menu_icons_dir / ('icon_' + icon + '_00.bclim'))
+endforeach
 if get_option('menu_audio') != ''
   foreach cue : ['open', 'move', 'accept', 'back', 'dialog']
     runtime_files += files(get_option('menu_audio') / ('menu_' + cue + '.pcm'))

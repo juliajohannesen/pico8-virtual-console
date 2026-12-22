@@ -56,9 +56,14 @@ def main():
     cia_banner.inspect_locale(models[10])
     assert hashlib.sha256(cwav).hexdigest() == STARTUP_CWAV_SHA256, "startup CWAV differs"
 
+    icons = ROOT / "runtime" / "icons"
+    cia_banner.check_menu_icons(cia_banner.extract_cia_romfs(cia), icons)
+    cia_banner.check_menu_icons(cia_banner.extract_3dsx_romfs(hbl), icons)
+
     print(f"{cia_path.name}: {len(cia)} bytes, sha256 {hashlib.sha256(cia).hexdigest()}")
     print(f"{hbl_path.name}: {len(hbl)} bytes, sha256 {hashlib.sha256(hbl).hexdigest()}")
-    print("Verified NCCH identity, SMDH title, official VC icon frame, VC CGFX slots and startup CWAV")
+    print("Verified NCCH identity, SMDH title, official VC icon frame, VC CGFX slots, "
+          "startup CWAV and bundled menu icons")
     return 0
 
 

@@ -98,9 +98,10 @@ def copy_romfs(args, work):
     for name in ("diagnostics.lua", "stdlib.lua", "environment.lua"):
         shutil.copy2(required_file(SOURCE_ROOT / "runtime" / name, f"runtime module {name}"), game / name)
 
-    for directory, prefix, names in (
-        (args.menu_icons, "icon_", ("resume", "reset", "save")),
-        (args.menu_audio, "menu_", ("open", "move", "accept", "back", "dialog")),
+    icon_dir = Path(args.menu_icons) if args.menu_icons else SOURCE_ROOT / "runtime" / "icons"
+    for directory, prefix, names, description in (
+        (icon_dir, "icon_", ("resume", "reset", "save"), "menu icon"),
+        (args.menu_audio, "menu_", ("open", "move", "accept", "back", "dialog"), "custom runtime asset"),
     ):
         if not directory:
             continue
@@ -108,7 +109,7 @@ def copy_romfs(args, work):
         for name in names:
             suffix = "_00.bclim" if prefix == "icon_" else ".pcm"
             filename = f"{prefix}{name}{suffix}"
-            shutil.copy2(required_file(source / filename, f"custom runtime asset {filename}"), game / filename)
+            shutil.copy2(required_file(source / filename, f"{description} {filename}"), game / filename)
 
 
 def make_smdh(bannertool, image, presentation, output, long_title=None):
@@ -283,7 +284,8 @@ def main(argv=None):
     parser.add_argument("--product-code", default="P8VG")
     parser.add_argument("--unique-id", default="0xF8C73")
     parser.add_argument("--custom-icon", default="")
-    parser.add_argument("--menu-icons", default="")
+    parser.add_argument("--menu-icons", default="",
+                        help="directory of LA4 BCLIM menu icons (default: bundled runtime/icons)")
     parser.add_argument("--menu-audio", default="")
     parser.add_argument("--vc-candidate", action="store_true")
     parser.add_argument("--runtime-root", default="")

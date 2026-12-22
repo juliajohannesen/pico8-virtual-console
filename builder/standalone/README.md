@@ -42,6 +42,7 @@ resources/
   aux/cia/                     # Existing artwork/audio assets and Python modules
   compiler/                    # p8.py and shrinko8
   runtime/                     # environment.lua, stdlib.lua, diagnostics.lua
+    icons/                     # Default LA4 BCLIM menu icons (resume, reset, save)
   builder/
     standalone/build.py
     runtime/

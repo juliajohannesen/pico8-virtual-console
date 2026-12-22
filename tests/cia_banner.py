@@ -75,6 +75,98 @@ def extract_banner(cia):
     return models, banner[audio:]
 
 
+MENU_ICON_NAMES = ("icon_resume_00.bclim", "icon_reset_00.bclim", "icon_save_00.bclim")
+
+
+def parse_romfs(image):
+    """Parse a level-3 RomFS image into a {path: bytes} dictionary."""
+    assert len(image) >= 0x28 and u32(image, 0) == 0x28, "RomFS header missing"
+    header = struct.unpack_from("<10I", image, 0)
+    dir_offset, dir_size = header[3], header[4]
+    file_offset, file_size = header[7], header[8]
+    file_data_offset = header[9]
+    directories = image[dir_offset:dir_offset + dir_size]
+    files = image[file_offset:file_offset + file_size]
+    assert len(directories) == dir_size and len(files) == file_size
+
+    def directory_entry(offset):
+        assert offset + 0x18 <= len(directories), "directory entry out of range"
+        _parent, sibling, child, first_file, _hash, name_length = struct.unpack_from(
+            "<6I", directories, offset
+        )
+        assert offset + 0x18 + name_length <= len(directories), "directory name out of range"
+        name = directories[offset + 0x18:offset + 0x18 + name_length].decode("utf-16-le")
+        return name, sibling, child, first_file
+
+    result = {}
+    visited = set()
+
+    def walk(directory, prefix):
+        assert directory not in visited, "directory tree loops"
+        visited.add(directory)
+        _name, _sibling, child, file = directory_entry(directory)
+        seen_files = set()
+        while file != 0xFFFFFFFF:
+            assert file not in seen_files and file + 0x20 <= len(files), "file entry out of range"
+            seen_files.add(file)
+            parent, sibling, data_offset, size, _hash, name_length = struct.unpack_from(
+                "<IIQQII", files, file
+            )
+            assert parent == directory, "file entry belongs to another directory"
+            assert file + 0x20 + name_length <= len(files), "file name out of range"
+            name = files[file + 0x20:file + 0x20 + name_length].decode("utf-16-le")
+            start = file_data_offset + data_offset
+            assert start + size <= len(image), "file data out of range"
+            result[prefix + name] = image[start:start + size]
+            file = sibling
+        seen_directories = set()
+        while child != 0xFFFFFFFF:
+            assert child not in seen_directories, "directory sibling chain loops"
+            seen_directories.add(child)
+            name, sibling, _child, _first_file = directory_entry(child)
+            walk(child, f"{prefix}{name}/")
+            child = sibling
+
+    walk(0, "")
+    return result
+
+
+def extract_cia_romfs(cia):
+    """Extract the level-3 RomFS files from an unencrypted NCCH RomFS section."""
+    ncch = sum((u32(cia, off) + 63) & ~63 for off in (0, 8, 12, 16))
+    romfs = ncch + 512 * u32(cia, ncch + 0x1B0)
+    size = 512 * u32(cia, ncch + 0x1B4)
+    section = cia[romfs:romfs + size]
+    assert section[:4] == b"IVFC" and u32(section, 4) == 0x10000, "NCCH RomFS header missing"
+    master_hash_size = u32(section, 8)
+    block_size = 1 << u32(section, 0x4C)
+    level3_offset = (0x60 + master_hash_size + block_size - 1) & ~(block_size - 1)
+    level3_size = struct.unpack_from("<Q", section, 0x44)[0]
+    assert 0 < level3_size <= len(section) - level3_offset, "RomFS level 3 out of range"
+    return parse_romfs(section[level3_offset:level3_offset + level3_size])
+
+
+def extract_3dsx_romfs(dsx):
+    """Extract the level-3 RomFS files embedded in a 3DSX."""
+    (magic, header_size, _reloc_size, _version, _flags, _code, _rodata, _data,
+     _bss, _smdh_offset, _smdh_size, romfs_offset) = struct.unpack_from(
+        "<4sHHIIIIIIIII", dsx, 0
+    )
+    assert magic == b"3DSX" and header_size >= 0x2C and romfs_offset > 0, "3DSX RomFS missing"
+    return parse_romfs(dsx[romfs_offset:])
+
+
+def check_menu_icons(files, directory):
+    """Verify all three runtime menu icons match the files in directory."""
+    directory = Path(directory)
+    for name in MENU_ICON_NAMES:
+        path = f"game/{name}"
+        assert path in files, f"RomFS is missing {path}"
+        assert files[path] == (directory / name).read_bytes(), (
+            f"RomFS {path} differs from {directory / name}"
+        )
+
+
 def extract_slots(cia):
     return extract_banner(cia)[0]
 

@@ -118,6 +118,75 @@ def main():
         assert hashlib.sha256(cwav).hexdigest() == STARTUP_CWAV_SHA256
         cia_banner.check_hover(cwav, cia_banner.check_capture(temporary))
 
+        icons = ROOT / "runtime" / "icons"
+        cia_banner.check_menu_icons(cia_banner.extract_cia_romfs(cia), icons)
+        cia_banner.check_menu_icons(cia_banner.extract_3dsx_romfs(hbl_path.read_bytes()), icons)
+
+        custom_icons = temporary / "custom-icons"
+        custom_icons.mkdir()
+        for name in cia_banner.MENU_ICON_NAMES:
+            data = bytearray((icons / name).read_bytes())
+            data[0] ^= 0x5A
+            (custom_icons / name).write_bytes(data)
+        custom_output = temporary / "custom build"
+        custom_command = [
+            sys.executable,
+            "-B",
+            str(bundled_driver),
+            "--mode", "game",
+            "--cart", str(ROOT / "carts" / "stdlib.p8"),
+            "--build-dir", str(custom_output),
+            "--formats", "cia", "3dsx",
+            "--menu-icons", str(custom_icons),
+            "--no-screen-capture",
+        ]
+        custom_result = subprocess.run(
+            custom_command, env=environment, text=True, capture_output=True, timeout=90
+        )
+        if custom_result.returncode:
+            print(custom_result.stdout)
+            print(custom_result.stderr, file=sys.stderr)
+            raise AssertionError(f"custom menu icon build exited with {custom_result.returncode}")
+        custom_cia = (custom_output / "p8vc-game.cia").read_bytes()
+        custom_hbl = (custom_output / "p8vc-game.3dsx").read_bytes()
+        cia_banner.check_menu_icons(cia_banner.extract_cia_romfs(custom_cia), custom_icons)
+        cia_banner.check_menu_icons(cia_banner.extract_3dsx_romfs(custom_hbl), custom_icons)
+
+        incomplete_icons = temporary / "incomplete-icons"
+        incomplete_icons.mkdir()
+        for name in cia_banner.MENU_ICON_NAMES[:-1]:
+            shutil.copy2(custom_icons / name, incomplete_icons / name)
+        missing = subprocess.run([
+            sys.executable,
+            "-B",
+            str(bundled_driver),
+            "--mode", "game",
+            "--cart", str(ROOT / "carts" / "stdlib.p8"),
+            "--build-dir", str(temporary / "missing-icons-build"),
+            "--formats", "3dsx",
+            "--menu-icons", str(incomplete_icons),
+            "--no-screen-capture",
+        ], env=environment, text=True, capture_output=True, timeout=90)
+        assert missing.returncode != 0, "custom menu icon set with a missing file should fail"
+        assert "icon_save_00.bclim" in missing.stderr, missing.stderr
+
+        check_default_cia(temporary, bundled_driver, environment)
+
+        # Last use of the shared bundle: this deliberately breaks it.
+        (resources / "runtime" / "icons" / "icon_reset_00.bclim").unlink()
+        broken = subprocess.run([
+            sys.executable,
+            "-B",
+            str(bundled_driver),
+            "--mode", "game",
+            "--cart", str(ROOT / "carts" / "stdlib.p8"),
+            "--build-dir", str(temporary / "broken-bundle-build"),
+            "--formats", "3dsx",
+            "--no-screen-capture",
+        ], env=environment, text=True, capture_output=True, timeout=90)
+        assert broken.returncode != 0, "a bundle missing a default menu icon should fail"
+        assert "icon_reset_00.bclim" in broken.stderr, broken.stderr
+
         manifest = json.loads((output / "p8vc-standalone.json").read_text(encoding="utf-8"))
         assert manifest["engine"] == "standalone"
         assert manifest["artifacts"] == ["p8vc-game.cia", "p8vc-game.3dsx"]
@@ -126,9 +195,9 @@ def main():
 
         print(f"Standalone CIA: {len(cia)} bytes; 3DSX: {hbl_path.stat().st_size} bytes")
         print("Verified with no Meson, Ninja, Toolbx, or other executables in PATH")
-        print("Verified SMDH title, official VC icon frame, CGFX slots, and authentic CWAV")
-        check_default_cia(temporary, bundled_driver, environment)
         check_png_cart_build(temporary)
+        print("Verified SMDH title, official VC icon frame, CGFX slots, authentic CWAV, "
+              "and default/custom menu icons in both formats")
     return 0
 
 

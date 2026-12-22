@@ -78,9 +78,11 @@ HBL. The 3DSX embeds the processed cart and its original Lua source.
   CTR-N-TCUE v0 CIA to render the five local audio files. The renderer
   approximates the bank's envelopes and mixes to 32 kHz mono. The default
   build needs no CIA and includes no menu sounds.
-- Optional menu artwork can be supplied with `-Dmenu_icons=directory`.
-  The directory must contain LA4 BCLIM files named `icon_resume_00.bclim`
-  (32×32), `icon_reset_00.bclim` and `icon_save_00.bclim` (64×64).
+- Menu artwork defaults to the bundled LA4 BCLIM files in `runtime/icons/`:
+  `icon_resume_00.bclim` (32×32), `icon_reset_00.bclim` and
+  `icon_save_00.bclim` (64×64). Override the set with `-Dmenu_icons=directory`
+  or `--menu-icons DIRECTORY` for the standalone builder; a custom directory
+  must contain all three files.
 - **Y** toggles the timing overlay. Compare simulated ticks per second
   with the target rate. Uploads count distinct frames sent to the GPU.
   The display reports mean update, draw, texture upload and GPU frame wait
