@@ -40,7 +40,6 @@ struct BuildProfile {
     QString buildDir;
     bool buildCia = true;
     bool build3dsx = false;
-    bool vcCandidate = false;
     QString createdAt;
     QString updatedAt;
 

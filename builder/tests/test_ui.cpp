@@ -585,7 +585,6 @@ void TestUi::customAssetsBuildAndExportIntegration()
             ->setText(QStringLiteral("assets/icons"));
         dialog->findChild<QLineEdit*>(QStringLiteral("assetMenuAudioEdit"))
             ->setText(QStringLiteral("assets/audio"));
-        dialog->findChild<QCheckBox*>(QStringLiteral("vcBannerCheck"))->setChecked(true);
         auto* box = dialog->findChild<QDialogButtonBox*>();
         if (box) {
             box->button(QDialogButtonBox::Ok)->click();
@@ -649,7 +648,6 @@ void TestUi::customAssetsBuildAndExportIntegration()
     QVERIFY(calls.at(0).contains(QStringLiteral("-Dgame_icon=assets/icon.png")));
     QVERIFY(calls.at(0).contains(QStringLiteral("-Dmenu_icons=assets/icons")));
     QVERIFY(calls.at(0).contains(QStringLiteral("-Dmenu_audio=assets/audio")));
-    QVERIFY(calls.at(0).contains(QStringLiteral("-Dvc_candidate=true")));
     QVERIFY(calls.at(0).contains(QStringLiteral("-Dcia_title=")));
     QVERIFY(calls.at(1).endsWith(QStringLiteral("game-cart")));
     QVERIFY(calls.at(2).endsWith(QStringLiteral("native")));

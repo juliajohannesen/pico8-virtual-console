@@ -135,11 +135,13 @@ def package_cia(args, tools, presentation, work, output):
     startup_chime = required_file(
         SOURCE_ROOT / "aux" / "cia" / "pico8-startup.wav", "PICO-8 startup chime"
     )
-    command = [tools["bannertool"], "makebanner", "-ci", work / "game-banner.cgfx"]
-    if args.vc_candidate:
-        command += ["-ueci", work / "game-banner-ue.cgfx"]
-    command += ["-a", startup_chime, "-o", banner]
-    run(command)
+    run([
+        tools["bannertool"], "makebanner",
+        "-ci", work / "game-banner.cgfx",
+        "-ueci", work / "game-banner-ue.cgfx",
+        "-a", startup_chime,
+        "-o", banner,
+    ])
 
     progress("cia.makerom")
     temporary_output = work / "package.cia"
@@ -235,7 +237,6 @@ def build(args):
             cart_path=work / "game.p8",
             output=work / "game",
             screen=screen if screen.is_file() else None,
-            vc_candidate=args.vc_candidate,
             profile=args.mode,
             title=metadata.display_title,
             publisher=metadata.publisher,
@@ -287,7 +288,6 @@ def main(argv=None):
     parser.add_argument("--menu-icons", default="",
                         help="directory of LA4 BCLIM menu icons (default: bundled runtime/icons)")
     parser.add_argument("--menu-audio", default="")
-    parser.add_argument("--vc-candidate", action="store_true")
     parser.add_argument("--runtime-root", default="")
     parser.add_argument("--tool-dir", default="")
     parser.add_argument("--no-screen-capture", action="store_true")

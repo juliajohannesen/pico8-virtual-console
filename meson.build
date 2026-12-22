@@ -144,29 +144,20 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
         input: cart_target[0],
         output: name + '-screen.raw',
         command: [screen_capture, runtime_dir, '@INPUT@', '60', '@OUTPUT@'])
-    locale_output = []
-    banner_args = []
     banner_files = files('aux/cia/banner.py', 'aux/cia/banner.cgfx-header',
-                         'aux/cia/vc-icon-frame.png')
-    if get_option('vc_candidate')
-      locale_output = [name + '-banner-ue.cgfx']
-      banner_args = ['--vc-candidate']
-      banner_files += files('aux/cia/vc.cgfx-header', 'aux/cia/vc-ue.cgfx-header',
-                            'aux/cia/common2.la8', 'aux/cia/fonts/NunitoSans-Variable.ttf')
-    endif
+                         'aux/cia/vc-icon-frame.png', 'aux/cia/vc.cgfx-header', 'aux/cia/vc-ue.cgfx-header',
+                         'aux/cia/common2.la8', 'aux/cia/fonts/NunitoSans-Variable.ttf')
     home = custom_target(name + '-presentation',
         input: [cart_target[0], screen],
         output: [name + '-icon.png', name + '-banner.png', name + '-title.json',
-                 name + '-banner.cgfx', name + '-banner-left.png', name + '-banner-right.png'] + locale_output,
+                 name + '-banner.cgfx', name + '-banner-left.png', name + '-banner-right.png',
+                 name + '-banner-ue.cgfx'],
         command: renderer + ['-B', presentation, '@INPUT0@', name, '--profile', name,
                              '--screen', '@INPUT1@',
                              '--title=' + display_title,
-                             '--publisher=' + publisher] + banner_args,
+                             '--publisher=' + publisher],
         depend_files: presentation + banner_files + compiler_files)
-    locale_args = ['-a', files('aux/cia/pico8-startup.wav')[0]]
-    if get_option('vc_candidate')
-      locale_args = ['-ueci', home[6]] + locale_args
-    endif
+    banner_args = ['-ueci', home[6], '-a', files('aux/cia/pico8-startup.wav')[0]]
     cia_icon = home[0]
     if name == 'game' and get_option('game_icon') != ''
       cia_icon = game_custom_icon[0]
@@ -174,7 +165,7 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
     custom_target(name == 'game' ? 'cia' : 'runtime-cia',
         input: inputs, output: 'p8vc-' + name + '.cia',
         command: [pack_cia, '@PRIVATE_DIR@', native[0], spec, '@OUTPUT@',
-                  cia_icon, home[3], home[2]] + locale_args + ['@INPUT@'],
+                  cia_icon, home[3], home[2]] + banner_args + ['@INPUT@'],
         depend_files: files('aux/cia/build.sh', 'aux/cia/pico8-startup.wav'), console: true)
   endif
 endforeach

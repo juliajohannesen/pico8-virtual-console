@@ -150,7 +150,6 @@ QJsonObject BuildProfile::toJson() const
     obj.insert(QStringLiteral("buildDir"), buildDir);
     obj.insert(QStringLiteral("buildCia"), buildCia);
     obj.insert(QStringLiteral("build3dsx"), build3dsx);
-    obj.insert(QStringLiteral("vcCandidate"), vcCandidate);
     obj.insert(QStringLiteral("createdAt"), createdAt);
     obj.insert(QStringLiteral("updatedAt"), updatedAt);
     return obj;
@@ -236,8 +235,6 @@ std::optional<BuildProfile> BuildProfile::fromJson(const QJsonObject& obj, QStri
         return std::nullopt;
     if (!readBoolField(obj, "build3dsx", QStringLiteral("build3dsx"), &profile.build3dsx, error))
         return std::nullopt;
-    if (!readBoolField(obj, "vcCandidate", QStringLiteral("vcCandidate"), &profile.vcCandidate, error))
-        return std::nullopt;
     if (!readStringField(obj, "createdAt", QStringLiteral("createdAt"), &profile.createdAt, error))
         return std::nullopt;
     if (!readStringField(obj, "updatedAt", QStringLiteral("updatedAt"), &profile.updatedAt, error))
@@ -267,7 +264,6 @@ bool BuildProfile::operator==(const BuildProfile& other) const
         && buildDir == other.buildDir
         && buildCia == other.buildCia
         && build3dsx == other.build3dsx
-        && vcCandidate == other.vcCandidate
         && createdAt == other.createdAt
         && updatedAt == other.updatedAt;
 }

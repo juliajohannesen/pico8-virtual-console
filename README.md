@@ -15,7 +15,7 @@ The standalone Python driver can also be used directly:
 ```sh
 python3 -B builder/standalone/build.py \
   --cart carts/stdlib.p8 --build-dir build/standalone \
-  --formats cia 3dsx --title Stdlib --vc-candidate
+  --formats cia 3dsx --title Stdlib
 ```
 
 A source checkout needs Python and Pillow; a packaged Windows application uses

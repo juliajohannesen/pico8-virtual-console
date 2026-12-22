@@ -23,12 +23,11 @@ From a source checkout, for example:
 python3 -B builder/standalone/build.py \
   --cart carts/stdlib.p8 --build-dir build/standalone \
   --formats cia 3dsx --title Stdlib --publisher P8VC \
-  --internal-title P8VCGame --product-code P8VG --unique-id 0xF8C73 \
-  --vc-candidate
+  --internal-title P8VCGame --product-code P8VG --unique-id 0xF8C73
 ```
 
-Every CIA embeds the PICO-8 startup chime. `--vc-candidate` only adds the
-experimental USA English Virtual Console plaque to the HOME banner.
+Every CIA has the Virtual Console HOME banner (plaque in the USA English slot)
+and the PICO-8 startup chime.
 
 Python and Pillow must already be available when running directly from a
 checkout. A Windows application packaged with the layout below supplies them,

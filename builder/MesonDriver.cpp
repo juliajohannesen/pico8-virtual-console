@@ -71,7 +71,6 @@ QVector<OptionValue> desiredOptions(const MesonDriver& driver, const BuildProfil
     const QString productCode = runtime ? QStringLiteral("P8VR") : normalizedProductValue(profile.productCode);
     const QString uniqueId = runtime ? QStringLiteral("0xF8C72") : normalizedUniqueValue(profile.uniqueId);
     const QString icon = runtime ? QString() : driver.optionPath(profile.customIconPath);
-    const QString vcCandidate = profile.vcCandidate ? QStringLiteral("true") : QStringLiteral("false");
 
     values.append({QStringLiteral("cart"), cart});
     values.append({QStringLiteral("menu_icons"), menuIcons});
@@ -83,7 +82,6 @@ QVector<OptionValue> desiredOptions(const MesonDriver& driver, const BuildProfil
     values.append({QStringLiteral("game_unique_id"), uniqueId});
     values.append({QStringLiteral("game_icon"), icon});
     values.append({QStringLiteral("cia_title"), QString()});
-    values.append({QStringLiteral("vc_candidate"), vcCandidate});
     return values;
 }
 
@@ -752,16 +750,6 @@ QStringList MesonDriver::differences(const QJsonObject& options, const BuildProf
         addDifference(QStringLiteral("game_icon"), configured, wanted, pathEquals(configured, wanted));
     }
 
-    // Experimental VC banner candidate (legacy build trees default to off).
-    {
-        const QString raw = jsonOptionString(options, QStringLiteral("vc_candidate")).trimmed().toLower();
-        const QString configured = (raw == QStringLiteral("true") || raw == QStringLiteral("1"))
-            ? QStringLiteral("true")
-            : QStringLiteral("false");
-        const QString wanted = desiredMap.value(QStringLiteral("vc_candidate"));
-        addDifference(QStringLiteral("vc_candidate"), configured, wanted, configured == wanted);
-    }
-
     return lines;
 }
 
@@ -812,9 +800,6 @@ void MesonDriver::importOptions(const QJsonObject& options, BuildProfile* profil
 
     const QString icon = jsonOptionString(options, QStringLiteral("game_icon")).trimmed();
     profile->customIconPath = icon.isEmpty() ? QString() : resolvePath(icon);
-
-    const QString vcCandidate = jsonOptionString(options, QStringLiteral("vc_candidate")).trimmed().toLower();
-    profile->vcCandidate = vcCandidate == QStringLiteral("true") || vcCandidate == QStringLiteral("1");
 
     if (profile->mode == PackageMode::StarfallRuntime) {
         // Starfall runtime identity is fixed regardless of imported options.

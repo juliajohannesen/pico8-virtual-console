@@ -406,9 +406,6 @@ void BuildController::beginStandalone()
     if (!m_profile.menuAudioDir.trimmed().isEmpty()) {
         arguments << QStringLiteral("--menu-audio") << resolveRepoPath(m_profile.menuAudioDir);
     }
-    if (m_profile.vcCandidate) {
-        arguments << QStringLiteral("--vc-candidate");
-    }
     runCommand(python, arguments, QStringLiteral("Standalone package"), [this]() { finishPackaging(); });
 }
 

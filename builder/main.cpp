@@ -100,8 +100,6 @@ int main(int argc, char** argv)
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("output-dir"),
                                         QStringLiteral("Directory for exported packages (default: <build-dir>/output, or the current directory with --build)"),
                                         QStringLiteral("path")));
-    parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("vc-banner"),
-                                        QStringLiteral("Enable the experimental VC CIA banner")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("screenshot"),
                                         QStringLiteral("Save an offscreen window screenshot to PNG"),
                                         QStringLiteral("png")));
@@ -164,7 +162,6 @@ int main(int argc, char** argv)
         args.outputDir = QDir::cleanPath(QDir::current().absoluteFilePath(args.outputDir));
     }
     args.screenshotPath = parser.value(QStringLiteral("screenshot"));
-    args.vcBanner = parser.isSet(QStringLiteral("vc-banner"));
     args.batch = parser.isSet(QStringLiteral("build"));
     args.buildOptions.overwriteExisting = parser.isSet(QStringLiteral("overwrite"));
     args.buildOptions.standalone = !parser.isSet(QStringLiteral("meson-build"));

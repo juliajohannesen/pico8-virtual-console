@@ -195,7 +195,6 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
     , m_outputDirOverride(args.outputDir)
     , m_screenshotPath(args.screenshotPath)
     , m_batch(args.batch)
-    , m_vcCandidate(args.vcBanner)
     , m_controller(new BuildController(m_repoRoot, args.buildOptions, this))
 {
     if (QCoreApplication::organizationName().isEmpty()) {
@@ -810,11 +809,6 @@ void MainWindow::editAssets()
                                             QStringLiteral("assetMenuAudioEdit"),
                                             QStringLiteral("assetMenuAudioBrowseButton"));
     layout->addLayout(paths);
-    auto* banner = new QCheckBox(
-        QStringLiteral("&Virtual Console banner with cart credit (experimental)"), &dialog);
-    banner->setObjectName(QStringLiteral("vcBannerCheck"));
-    banner->setChecked(m_vcCandidate);
-    layout->addWidget(banner);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -825,7 +819,6 @@ void MainWindow::editAssets()
         m_customIcon = newIcon;
         m_menuIconsDir = menuIconsRow.edit->text().trimmed();
         m_menuAudioDir = menuAudioRow.edit->text().trimmed();
-        m_vcCandidate = banner->isChecked();
         updateIconPreview();
     }
 }
@@ -1239,7 +1232,6 @@ bool MainWindow::buildProfileFromForm(BuildProfile* profile, QString* error) con
     result.outputDir = outputDir;
     result.buildCia = m_ciaCheck->isChecked();
     result.build3dsx = m_homebrewCheck->isChecked();
-    result.vcCandidate = m_vcCandidate;
     if (profile) {
         *profile = result;
     }

@@ -184,7 +184,8 @@ class Artwork(unittest.TestCase):
             self.assertEqual(presentation.short_title, title)
             files = sorted(prefix.parent.iterdir())
             self.assertEqual([p.name for p in files],
-                             ["game-banner-left.png", "game-banner-right.png", "game-banner.cgfx",
+                             ["game-banner-left.png", "game-banner-right.png",
+                              "game-banner-ue.cgfx", "game-banner.cgfx",
                               "game-banner.png", "game-icon.png", "game-title.json"])
             metadata = json.loads(files[-1].read_text(encoding="utf-8"))
             self.assertEqual(metadata, {
@@ -194,12 +195,15 @@ class Artwork(unittest.TestCase):
                 "display_title": title,
             })
             self.assertNotEqual(files[0].read_bytes(), files[1].read_bytes())
-            model = files[2].read_bytes()
-            for eye, file in ((-1, files[0]), (0, files[3]), (1, files[1])):
+            plaque, model = files[2].read_bytes(), files[3].read_bytes()
+            self.assertEqual(plaque, home.scene.localized_title(title))
+            inspect_candidate(model)
+            for eye, file in ((-1, files[0]), (0, files[4]), (1, files[1])):
                 with Image.open(file) as review:
-                    self.assertEqual(review.tobytes(), home.scene.preview(model, eye).tobytes())
+                    expected = home.scene.preview(model, eye, localized=plaque)
+                    self.assertEqual(review.tobytes(), expected.tobytes())
             for file, size in [(files[0], (256, 128)), (files[1], (256, 128)),
-                               (files[3], (256, 128)), (files[4], (48, 48))]:
+                               (files[4], (256, 128)), (files[5], (48, 48))]:
                 with Image.open(file) as image:
                     self.assertEqual((image.format, image.mode, image.size),
                                      ("PNG", "RGB", size))
@@ -207,9 +211,10 @@ class Artwork(unittest.TestCase):
             original = [file.read_bytes() for file in files]
             home.generate(cart, prefix, profile="runtime", title=title)
             self.assertEqual(original, [file.read_bytes() for file in files])
-            # Title overrides remain metadata only, with no banner overlay.
+            # A new title changes the plaque and metadata, not the hardware model.
             home.generate(cart, prefix, profile="runtime", title="Different title")
-            self.assertEqual(files[2].read_bytes(), model)
+            self.assertEqual(files[3].read_bytes(), model)
+            self.assertNotEqual(files[2].read_bytes(), plaque)
             self.assertNotEqual(files[-1].read_bytes(), original[-1])
 
     def test_volumetric_banner_and_artwork(self):
@@ -363,7 +368,7 @@ class Artwork(unittest.TestCase):
                 encoding="utf-8")
             raw = make_raw_screen(directory / "screen.raw", palette0=0x80 | 0x0B)
             prefix = directory / "preview" / "labeled"
-            presentation = home.generate(cart_path, prefix, screen=raw,
+            presentation = home.generate(cart_path, prefix, screen=raw, vc_candidate=False,
                                          display_title="Art Label")
             model = Path(f"{prefix}-banner.cgfx").read_bytes()
             _, _, _, atlas = inspect_model(model)
@@ -415,9 +420,9 @@ class Artwork(unittest.TestCase):
             empty = directory / "empty.raw"
             empty.write_bytes(b"")
             green = make_raw_screen(directory / "green.raw", palette0=0x80 | 0x0B)
-            home.generate(cart_path, directory / "empty", screen=empty)
-            home.generate(cart_path, directory / "missing", screen=directory / "missing.raw")
-            home.generate(cart_path, directory / "captured", screen=green)
+            home.generate(cart_path, directory / "empty", screen=empty, vc_candidate=False)
+            home.generate(cart_path, directory / "missing", screen=directory / "missing.raw", vc_candidate=False)
+            home.generate(cart_path, directory / "captured", screen=green, vc_candidate=False)
             with Image.open(directory / "empty-banner.png") as image:
                 empty_banner = image.convert("RGB")
             with Image.open(directory / "empty-icon.png") as image:

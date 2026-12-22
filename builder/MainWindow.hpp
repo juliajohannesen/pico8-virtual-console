@@ -33,7 +33,6 @@ struct BuilderArgs {
     QString format = QStringLiteral("cia");
     QString outputDir;
     QString screenshotPath;
-    bool vcBanner = false;
     bool batch = false;
     BuildOptions buildOptions;
 };
@@ -130,7 +129,6 @@ private:
     bool m_immediateCartInfo = false;
     bool m_cartInfoLoading = false;
     bool m_buildPendingCartInfo = false;
-    bool m_vcCandidate = false;
 
     QString m_customIcon;
     QString m_menuIconsDir;

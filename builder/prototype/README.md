@@ -35,8 +35,7 @@ Installing another CIA with the same unique ID replaces that title on the 3DS.
   ArtifactExporter. Choose a separate export folder and handle overwrite/retry.
   The prototype opens Meson's build folder and reports the original packages.
 - Custom assets accepts a CIA icon PNG and optional menu icon/audio directories.
-  Its experimental VC checkbox (`--vc-banner`) maps to Meson's `vc_candidate`.
-  Add this option to BuildProfile and MesonDriver when porting. Do not change
+  Every CIA uses the Virtual Console banner, so there is no option for it. Do not change
   the CIA renderer or its existing metadata behavior during the UI port.
 - The Python bridge uses a POSIX process group for cancellation. Verify cancellation
   during Toolbx jobs on the target platform. The offscreen check cannot confirm

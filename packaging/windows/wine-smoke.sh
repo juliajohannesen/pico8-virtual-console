@@ -20,7 +20,7 @@ cp /src/carts/stdlib.p8 "/tmp/p8vc/carts/My Carts stdlib.p8"
 cd "/tmp/p8vc/P8VC Builder"
 status=0
 wine p8vc-builder.exe --cart 'Z:\tmp\p8vc\carts\My Carts stdlib.p8' --build-dir 'Z:\tmp\p8vc\out dir' \
-    --format both --vc-banner --overwrite --build > /out/windows-wine-smoke.log 2>&1 || status=$?
+    --format both --overwrite --build > /out/windows-wine-smoke.log 2>&1 || status=$?
 tr -d '\r' < /out/windows-wine-smoke.log | grep -E 'Project:|python.exe|exported|rror' | cut -c1-220 || true
 [ "$status" -eq 0 ] || { echo "wine-smoke: builder exited with $status" >&2; exit 1; }
 python3 -B /src/packaging/verify_package.py "/tmp/p8vc/out dir/output" \

@@ -62,7 +62,6 @@ class Builder(QMainWindow):
         self.setWindowTitle("P8VC Builder - Nintendo 3DS")
         self.resize(680, 515)
         self.batch = args.build
-        self.vc_banner = args.vc_banner
         self.assets = dict.fromkeys(ASSETS, "")
         self.lock = None
         self.closing = False
@@ -184,9 +183,6 @@ class Builder(QMainWindow):
         fields = {key: add_path(paths, name, self.assets[key], pattern)[0]
                   for key, (name, pattern) in ASSETS.items()}
         layout.addLayout(paths)
-        banner = QCheckBox("&Virtual Console banner with cart credit and startup sound (experimental)")
-        banner.setChecked(self.vc_banner)
-        layout.addWidget(banner)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
@@ -194,7 +190,6 @@ class Builder(QMainWindow):
         layout.addWidget(buttons)
         if dialog.exec():
             self.assets = {key: field.text().strip() for key, field in fields.items()}
-            self.vc_banner = banner.isChecked()
         dialog.deleteLater()
 
     def update_folder(self):
@@ -291,7 +286,6 @@ class Builder(QMainWindow):
             "cart": cart, "game_title": self.title.text(), "game_publisher": self.publisher.text(),
             "game_internal_title": self.internal.text(), "game_product_code": self.product.text(),
             "game_unique_id": self.unique.text(), "cia_title": "",
-            "vc_candidate": "true" if self.vc_banner else "false",
         }
         for key, path in self.assets.items():
             options[key] = resolve(path) if path else ""
@@ -412,7 +406,6 @@ def main():
     parser.add_argument("--cart", default="carts/starfall.p8")
     parser.add_argument("--build-dir", default="build/rom")
     parser.add_argument("--format", choices=("cia", "3dsx", "both"), default="cia")
-    parser.add_argument("--vc-banner", action="store_true", help="Enable the experimental VC CIA banner")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--screenshot", metavar="PNG")
     modes.add_argument("--build", action="store_true", help="Run the form once, print the log and exit")

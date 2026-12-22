@@ -225,8 +225,12 @@ def render(cart, presentation, screen=None):
     return icon, scene.preview(model)
 
 
-def generate(cart_path, output, screen=None, vc_candidate=False, **options):
-    """Write the HOME model, desktop review views, icon and metadata."""
+def generate(cart_path, output, screen=None, vc_candidate=True, **options):
+    """Write the HOME model, desktop review views, icon and metadata.
+
+    Packages always use the Virtual Console banner; vc_candidate=False renders
+    the bare hardware model for the artwork tests.
+    """
     cart = read_cart(str(cart_path), CartFormat.p8)
     presentation = Presentation.from_cart(cart, **options)
     icon, game, label = artwork(cart, screen)
@@ -249,7 +253,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cart_path", type=Path)
     parser.add_argument("output", type=Path, help="output path prefix")
-    parser.add_argument("--vc-candidate", action="store_true")
     parser.add_argument("--profile", choices=PROFILES, default="game")
     parser.add_argument("--screen", type=Path, help="raw screen capture from screen-capture")
     parser.add_argument("--title", default="", help="override SMDH titles")
