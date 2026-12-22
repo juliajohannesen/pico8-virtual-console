@@ -14,6 +14,17 @@ int integer(lua_State* L,int i,int fallback=0,int scale=1) {
     if (!std::isfinite(n)) luaL_error(L,"invalid graphics argument");
     return int(std::clamp(std::floor(n),-1.e8,1.e8));
 }
+// A colour parameter, which may carry its own fill pattern.
+int ink(lua_State* L,Graphics& g,int i,int fallback) {
+    int color=integer(L,i,fallback);
+    if ((color&0x1000) && !lua_isnoneornil(L,i) && (g.mem.read(0x5f34)&1)) {
+        double n=double(lua_tonumber(L,i));
+        g.mem.write16(0x5f31,int((n-std::floor(n))*65536));
+        g.mem.write(0x5f33,(color&0x100 ? 4 : 0)|(color&0x200 ? 2 : 0)|(color&0x400 ? 1 : 0));
+    }
+    return color;
+}
+int ink(lua_State* L,Graphics& g,int i) { return ink(L,g,i,g.pen()); }
 int camera(lua_State* L) {
     auto& m=graphics(L).mem;
     int x=integer(L,1), y=integer(L,2);
@@ -39,7 +50,7 @@ int clip(lua_State* L) {
 }
 int color(lua_State* L) {
     auto& g=graphics(L);
-    int c=integer(L,1,6);
+    int c=ink(L,g,1,6);
     lua_pushinteger(L,g.pen());
     g.mem.write(0x5f25,c);
     return 1;
@@ -105,7 +116,7 @@ template<bool sprite> int get(lua_State* L) {
 }
 template<bool sprite> int set(lua_State* L) {
     auto& g=graphics(L);
-    g.set(integer(L,1),integer(L,2),integer(L,3,g.pen()),sprite);
+    g.set(integer(L,1),integer(L,2),sprite ? integer(L,3,g.pen()) : ink(L,g,3),sprite);
     return 0;
 }
 int line(lua_State* L) {
@@ -115,29 +126,29 @@ int line(lua_State* L) {
     int x=integer(L,1),y=integer(L,2);
     int endX=next ? x : integer(L,3),endY=next ? y : integer(L,4);
     if (!next || g.connected)
-        g.line(next ? g.lastX : x,next ? g.lastY : y,endX,endY,integer(L,next ? 3 : 5,g.pen()));
+        g.line(next ? g.lastX : x,next ? g.lastY : y,endX,endY,ink(L,g,next ? 3 : 5));
     g.connected=true; g.lastX=endX; g.lastY=endY;
     return 0;
 }
 template<bool fill> int rect(lua_State* L) {
     auto& g=graphics(L);
-    g.rect(integer(L,1),integer(L,2),integer(L,3),integer(L,4),integer(L,5,g.pen()),fill);
+    g.rect(integer(L,1),integer(L,2),integer(L,3),integer(L,4),ink(L,g,5),fill);
     return 0;
 }
 template<bool fill> int rounded(lua_State* L) {
     auto& g=graphics(L);
-    g.rounded(integer(L,1),integer(L,2),integer(L,3),integer(L,4),integer(L,5),integer(L,6,g.pen()),fill);
+    g.rounded(integer(L,1),integer(L,2),integer(L,3),integer(L,4),integer(L,5),ink(L,g,6),fill);
     return 0;
 }
 template<bool fill> int oval(lua_State* L) {
     auto& g=graphics(L);
-    g.ellipse(integer(L,1),integer(L,2),integer(L,3),integer(L,4),integer(L,5,g.pen()),fill);
+    g.ellipse(integer(L,1),integer(L,2),integer(L,3),integer(L,4),ink(L,g,5),fill);
     return 0;
 }
 template<bool fill> int circ(lua_State* L) {
     auto& g=graphics(L);
     int x=integer(L,1),y=integer(L,2),r=integer(L,3,4);
-    if (r>=0) g.ellipse(x-r,y-r,x+r,y+r,integer(L,4,g.pen()),fill);
+    if (r>=0) g.ellipse(x-r,y-r,x+r,y+r,ink(L,g,4),fill);
     return 0;
 }
 int spr(lua_State* L) {
@@ -150,6 +161,18 @@ int sspr(lua_State* L) {
     int w=integer(L,3),h=integer(L,4);
     graphics(L).sprite(integer(L,1),integer(L,2),w,h,integer(L,5),integer(L,6),
                        integer(L,7,w),integer(L,8,h),lua_toboolean(L,9),lua_toboolean(L,10));
+    return 0;
+}
+int tline(lua_State* L) {
+    auto& g=graphics(L);
+    if (lua_isnoneornil(L,2)) { g.textureBits=std::clamp(integer(L,1,13),0,20); return 0; }
+    auto raw=[&](int i,int fallback) {
+        if (lua_isnoneornil(L,i)) return int32_t(fallback);
+        double n=double(luaL_checknumber(L,i));
+        return int32_t(uint32_t(int64_t(std::floor(n*65536))));
+    };
+    g.tline(integer(L,1),integer(L,2),integer(L,3),integer(L,4),raw(5,0),raw(6,0),
+            raw(7,1<<g.textureBits),raw(8,0),integer(L,9));
     return 0;
 }
 int map(lua_State* L) {
@@ -166,7 +189,7 @@ void installGraphics(lua_State* L,Graphics& g) {
         {"pset",set<false>},{"sset",set<true>},{"line",line},
         {"rect",rect<false>},{"rectfill",rect<true>},{"rrect",rounded<false>},{"rrectfill",rounded<true>},
         {"oval",oval<false>},{"ovalfill",oval<true>},{"circ",circ<false>},{"circfill",circ<true>},
-        {"spr",spr},{"sspr",sspr},{"map",map},{nullptr,nullptr}
+        {"spr",spr},{"sspr",sspr},{"map",map},{"tline",tline},{nullptr,nullptr}
     };
     for (auto* fn=methods;fn->name;++fn) {
         lua_pushlightuserdata(L,&g);

@@ -67,3 +67,81 @@ serial(0x804,0x4300,1)
 assert(stat(30)==false and stat(31)=="")
 mapdraw(0,0,0,0,1,1)
 for i,v in inext,{7,8} do assert(v==i+6) end
+
+-- Textured lines sample map tiles. Tile 1 has colour x+1 in column x, and
+-- tile 2 has colour y+8 in row y.
+reset() cls()
+memset(0,0,0x3100)
+for y=0,7 do for x=0,7 do sset(8+x,y,x+1) sset(16+x,y,y+8) end end
+mset(4,3,1) mset(5,3,2) mset(6,3,1) fset(2,2)
+tline(10,20,33,20,4,3)
+for x=0,7 do
+ assert(pget(10+x,20)==x+1 and pget(26+x,20)==x+1 and pget(18+x,20)==8)
+end
+assert(pget(9,20)==0 and pget(34,20)==0)
+-- Reversed, vertical and diagonal lines start from their first point.
+tline(7,40,0,40,4,3)
+tline(50,0,50,7,5,3,0,.125)
+tline(7,57,0,50,4,3)
+for i=0,7 do
+ assert(pget(7-i,40)==i+1 and pget(50,i)==i+8 and pget(7-i,57-i)==i+1)
+end
+-- Off-screen starts, camera, clipping, layers, transparency and palettes.
+camera(1,1) clip(0,0,6,128)
+tline(-7,71,8,71,4,3)
+camera() clip()
+for x=0,5 do assert(pget(x,70)==8) end
+assert(pget(6,70)==0)
+tline(0,80,23,80,4,3,.125,0,2)
+assert(pget(0,80)==0 and pget(8,80)==8 and pget(16,80)==0)
+palt(1,true) pal(2,14)
+tline(0,81,7,81,4,3)
+assert(pget(0,81)==0 and pget(1,81)==14 and pget(2,81)==3)
+pal()
+-- Looping within two tiles from an offset, then pixel units.
+poke(0x5f38,2,1,4,3)
+tline(0,82,31,82,0,0)
+assert(pget(0,82)==1 and pget(8,82)==8 and pget(16,82)==1 and pget(24,82)==8)
+poke(0x5f38,0,0,0,0)
+tline(16)
+tline(0,83,7,83,32,24)
+tline(0,84,7,84,32,24,.5,0)
+assert(pget(7,83)==8 and pget(2,84)==2 and pget(7,84)==4)
+tline(13)
+poke(0x5f36,8)
+rectfill(0,90,9,90,5) palt(0,false)
+tline(0,90,7,90,0,0)
+assert(pget(0,90)==0 and pget(8,90)==5)
+reset()
+
+-- Inverted shapes fill the clip region around themselves.
+local shapes={
+ function(c) circfill(64,60,20,c) end, function(c) ovalfill(-9,30,50,41,c) end,
+ function(c) rectfill(10,10,90,40,c) end, function(c) rrectfill(20,9,40,30,8,c) end,
+ function(c) circfill(-90,60,20,c) end,
+}
+for shape in all(shapes) do
+ cls() clip(4,5,100,90)
+ shape(7)
+ local before={}
+ for i=0,16383 do before[i]=pget(i%128,i\128) end
+ cls() clip(4,5,100,90)
+ poke(0x5f34,2)
+ shape(0x1807)
+ poke(0x5f34,0)
+ for i=0,16383 do
+  local x,y=i%128,i\128
+  local want=x>=4 and x<104 and y>=5 and y<95 and 7-before[i] or 0
+  assert(pget(x,y)==want)
+ end
+end
+cls() clip()
+circfill(64,64,9,0x1807)
+assert(pget(0,0)==0 and pget(64,64)==7)
+-- Colours can also carry a fill pattern once enabled.
+poke(0x5f34,1)
+rectfill(0,0,7,7,0x114e.8000)
+assert(pget(0,0)==0 and pget(1,0)==14 and peek2(0x5f31)==0x8000 and peek(0x5f33)==4)
+rectfill(0,0,7,7,0x104e.8000)
+assert(pget(0,0)==4)
+reset()

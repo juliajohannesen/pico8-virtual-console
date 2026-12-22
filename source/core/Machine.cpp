@@ -196,6 +196,7 @@ bool Machine::checkpoint() {
     saved->connected=graphics.connected;
     saved->x=graphics.lastX;
     saved->y=graphics.lastY;
+    saved->textureBits=graphics.textureBits;
     saved->margin=text.margin;
     saved->seed=seed;
     saved->hz=rateHz;
@@ -219,6 +220,7 @@ bool Machine::rewind() {
     graphics.connected=saved.connected;
     graphics.lastX=saved.x;
     graphics.lastY=saved.y;
+    graphics.textureBits=saved.textureBits;
     text.margin=saved.margin;
     seed=saved.seed;
     rateHz=saved.hz;

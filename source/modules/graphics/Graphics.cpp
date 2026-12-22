@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 
 namespace p8 {
 namespace {
@@ -24,6 +25,24 @@ struct Raster {
     uint8_t* dst;
     int l,t,r,b,cx,cy,pattern,flags,outside;
     uint8_t palette[16];
+    // Inverted shapes collect their rows here, then fill everything else.
+    // All fillable shapes are convex, so one run per row describes them.
+    struct Rows { int start[128],end[128]; };
+    std::unique_ptr<Rows> rows;
+    void invert() {
+        rows=std::make_unique<Rows>();
+        std::fill_n(rows->start,128,128);
+        std::fill_n(rows->end,128,-1);
+    }
+    void finish(int c) {
+        if (!rows) return;
+        auto shape=std::move(rows);
+        for (int y=t;y<b;++y) {
+            if (shape->end[y]<0) { span(l,r-1,y,c); continue; }
+            span(l,shape->start[y]-1,y,c);
+            span(shape->end[y]+1,r-1,y,c);
+        }
+    }
 
     explicit Raster(Graphics& g) {
         auto& m = g.mem;
@@ -42,6 +61,7 @@ struct Raster {
     }
     void dot(int x,int y,int c) const {
         if (x<l || x>=r || y<t || y>=b) return;
+        if (rows) { span(x,x,y,c); return; }
         if (pattern & (0x8000 >> ((y&3)*4+(x&3)))) {
             if (flags>=4) return;
             c >>= 4;
@@ -52,6 +72,11 @@ struct Raster {
         if (y<t || y>=b) return;
         x=max(x,l); end=min(end,r-1);
         if (x>end) return;
+        if (rows) {
+            rows->start[y]=min(rows->start[y],x);
+            rows->end[y]=max(rows->end[y],end);
+            return;
+        }
         if (pattern) {
             for (;x<=end;++x) dot(x,y,c);
             return;
@@ -110,6 +135,7 @@ struct Raster {
 
 void Graphics::reset() {
     connected=false;
+    textureBits=13;
     pal(-1);
 }
 void Graphics::pal(int which) {
@@ -163,13 +189,17 @@ void Graphics::line(int x,int y,int x1,int y1,int color) {
         if (steep) s.dot(j,i,c); else s.dot(i,j,c);
     }
 }
+static bool inverted(const Memory& m,int color,bool fill) {
+    return fill && (color&0x1800)==0x1800 && (m.read(0x5f34)&2);
+}
 void Graphics::rect(int x,int y,int x1,int y1,int color,bool fill) {
     Raster s(*this);
     if (x>x1) std::swap(x,x1);
     if (y>y1) std::swap(y,y1);
     x-=s.cx; y-=s.cy; x1-=s.cx; y1-=s.cy;
     int c=s.ink(color);
-    if (fill && !s.pattern && x<=0 && x1>=127 && y<=0 && y1>=127 &&
+    if (inverted(mem,color,fill)) s.invert();
+    else if (fill && !s.pattern && x<=0 && x1>=127 && y<=0 && y1>=127 &&
         !s.l && !s.t && s.r==128 && s.b==128) {
         std::memset(s.dst,(c&15)*17,8192);
         return;
@@ -178,6 +208,7 @@ void Graphics::rect(int x,int y,int x1,int y1,int color,bool fill) {
         if (fill || j==y || j==y1) s.span(x,x1,j,c);
         else { s.dot(x,j,c); s.dot(x1,j,c); }
     }
+    s.finish(c);
 }
 void Graphics::rounded(int x,int y,int w,int h,int radius,int color,bool fill) {
     if (w<=0 || h<=0) return;
@@ -185,6 +216,7 @@ void Graphics::rounded(int x,int y,int w,int h,int radius,int color,bool fill) {
     x-=s.cx; y-=s.cy;
     int right=x+w-1,bottom=y+h-1,c=s.ink(color);
     int r=std::clamp(radius,0,min(w,h)/2);
+    if (inverted(mem,color,fill)) s.invert();
     auto inset=[&](int dist) {
         int d=max(0,r-dist);
         return min((w-1)/2,r-int(std::sqrt(double(r)*r-double(d)*d)));
@@ -198,6 +230,7 @@ void Graphics::rounded(int x,int y,int w,int h,int radius,int color,bool fill) {
             s.span(right-k,right-i,j,c);
         }
     }
+    s.finish(c);
 }
 void Graphics::ellipse(int x,int y,int x1,int y1,int color,bool fill) {
     Raster s(*this);
@@ -206,7 +239,8 @@ void Graphics::ellipse(int x,int y,int x1,int y1,int color,bool fill) {
     x-=s.cx; y-=s.cy; x1-=s.cx; y1-=s.cy;
     int c=s.ink(color);
     double mx=(x+x1)/2., my=(y+y1)/2., rx=(x1-x)/2., ry=(y1-y)/2.;
-    if (!ry) { s.span(x,x1,y,c); return; }
+    if (inverted(mem,color,fill)) s.invert();
+    if (!ry) { s.span(x,x1,y,c); s.finish(c); return; }
     auto arc=[](double mid,double radius,double u) {
         return int(std::floor(mid+radius*std::sqrt(max(0.,1-u*u))+.5));
     };
@@ -215,15 +249,49 @@ void Graphics::ellipse(int x,int y,int x1,int y1,int color,bool fill) {
         if (fill) s.span(start,end,j,c);
         else { s.dot(start,j,c); s.dot(end,j,c); }
     }
-    if (!rx) return;
+    if (!rx) { s.finish(c); return; }
     for (int i=max(s.l,x);i<=min(s.r-1,x1);++i) {
         int end=arc(my,ry,(i-mx)/rx);
         s.dot(i,y+y1-end,c);
         s.dot(i,end,c);
     }
+    s.finish(c);
 }
 void Graphics::sprite(int sx,int sy,int sw,int sh,int x,int y,int w,int h,bool fx,bool fy) {
     Raster(*this).sprite(sx,sy,sw,sh,x,y,w,h,fx,fy);
+}
+void Graphics::tline(int x,int y,int x1,int y1,int32_t u,int32_t v,int32_t du,int32_t dv,int layers) {
+    Raster s(*this);
+    x-=s.cx; y-=s.cy; x1-=s.cx; y1-=s.cy;
+    const bool zero=mem.read(0x5f36)&8;
+    // Loop within a power of two number of tiles, or all 256.
+    auto wrap=[&](int reg) {
+        unsigned tiles=mem.read(reg);
+        return uint32_t((uint64_t(tiles ? tiles : 256)*8<<textureBits)-1);
+    };
+    const uint32_t maskU=wrap(0x5f38), maskV=wrap(0x5f39);
+    const int offsetU=mem.read(0x5f3a), offsetV=mem.read(0x5f3b);
+    const bool steep=std::abs(y1-y)>std::abs(x1-x);
+    if (steep) { std::swap(x,y); std::swap(x1,y1); }
+    const int step=x<=x1 ? 1 : -1;
+    // Measure from the left end so both directions cover the same pixels as line().
+    const int from=step>0 ? x : x1, base=step>0 ? y : y1, rise=step>0 ? y1-y : y-y1;
+    const int length=std::abs(x1-x);
+    const int first=max(0,step>0 ? -x : x-127), last=min(length,step>0 ? 127-x : x);
+    uint32_t tu=uint32_t(u)+uint32_t(du)*uint32_t(first), tv=uint32_t(v)+uint32_t(dv)*uint32_t(first);
+    for (int n=first;n<=last;++n,tu+=du,tv+=dv) {
+        int i=x+n*step;
+        int j=length ? base+int(std::floor(double(i-from)*rise/length+.5)) : y;
+        int px=steep ? j : i, py=steep ? i : j;
+        if (px<s.l || px>=s.r || py<s.t || py>=s.b) continue;
+        int pu=(tu&maskU)>>textureBits, pv=(tv&maskV)>>textureBits;
+        int tile=mem.mget(((pu>>3)+offsetU)&255,((pv>>3)+offsetV)&255);
+        if ((!tile && !zero) || (layers && !(mem.read(0x3000+tile)&layers))) continue;
+        int c=s.palette[pixel(s.src,tile%16*8+(pu&7),tile/16*8+(pv&7))];
+        if (c>=16) continue;
+        if (s.flags&2) s.dot(px,py,s.secondary[c]);
+        else put(s.dst,px,py,c);
+    }
 }
 void Graphics::map(int tx,int ty,int x,int y,int w,int h,int layers) {
     Raster s(*this);

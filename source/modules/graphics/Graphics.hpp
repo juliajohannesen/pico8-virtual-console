@@ -10,6 +10,7 @@ public:
     uint8_t secondary[16]{};
     bool connected = false;
     int lastX = 0, lastY = 0;
+    int textureBits = 13; // Fractional bits per pixel in tline coordinates.
 
     void reset();
     void pal(int which);
@@ -25,6 +26,8 @@ public:
     void rounded(int x,int y,int w,int h,int r,int color,bool fill);
     void ellipse(int x,int y,int x1,int y1,int color,bool fill);
     void sprite(int sx,int sy,int sw,int sh,int x,int y,int w,int h,bool fx,bool fy);
+    // Texture coordinates and steps are raw 16.16 values.
+    void tline(int x,int y,int x1,int y1,int32_t u,int32_t v,int32_t du,int32_t dv,int layers);
     void map(int tx,int ty,int x,int y,int w,int h,int layers);
 };
 void installGraphics(lua_State*,Graphics&);

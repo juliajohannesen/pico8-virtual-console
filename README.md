@@ -429,6 +429,10 @@ into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 to `0x5e00`. The 3DS stores them in `sdmc:/3ds/p8vc/<id>.p8d`, shared by every
 cart that uses the same id. Loading a restore point also restores this data.
 
+`tline` draws textured lines from the map, with looping, layers and adjustable
+precision. Filled shapes can be inverted, and colours can carry fill patterns,
+through register `0x5f34`.
+
 `flip()` ends the frame wherever it is called, so carts may use their own main
 loop instead of `_update` and `_draw`.
 

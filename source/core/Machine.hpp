@@ -54,7 +54,7 @@ private:
         Input input;
         Math math;
         uint8_t secondary[16];
-        int x,y,margin,seed,hz;
+        int x,y,textureBits,margin,seed,hz;
         bool connected,restart,flipped;
         Phase phase;
         uint64_t cart;
