@@ -141,6 +141,7 @@ return function(api,machine)
     end
 
     local function ink(c)
+        if c then poke(0x5f25,c) end
         c = floor(c or pen)
         local lo = draw[c%16]%16
         if flags%2==1 then return secondary[lo] end
@@ -245,8 +246,8 @@ return function(api,machine)
     -- Sample both axes so shallow arcs stay connected, even at half-pixel
     -- centers. Work is bounded by the screen size for large off-screen ovals.
     local function ellipse(l,t,r,b,c,filled)
-        if r<left or l>=right or b<top or t>=bottom then return end
         c = ink(c)
+        if r<left or l>=right or b<top or t>=bottom then return end
         local mx,my,rx,ry = (l+r)/2,(t+b)/2,(r-l)/2,(b-t)/2
         if ry==0 then span(l,r,t,c); return end
         for y=max(top,t),min(bottom-1,b) do

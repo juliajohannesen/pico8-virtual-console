@@ -14,10 +14,13 @@ int integer(lua_State* L,int i,int fallback=0,int scale=1) {
     if (!std::isfinite(n)) luaL_error(L,"invalid graphics argument");
     return int(std::clamp(std::floor(n),-1.e8,1.e8));
 }
-// A colour parameter, which may carry its own fill pattern.
+// A colour parameter becomes the current colour, so later calls without one
+// (including print) use it. It may also carry its own fill pattern.
 int ink(lua_State* L,Graphics& g,int i,int fallback) {
     int color=integer(L,i,fallback);
-    if ((color&0x1000) && !lua_isnoneornil(L,i) && (g.mem.read(0x5f34)&1)) {
+    if (lua_isnoneornil(L,i)) return color;
+    g.mem.write(0x5f25,color);
+    if ((color&0x1000) && (g.mem.read(0x5f34)&1)) {
         double n=double(lua_tonumber(L,i));
         g.mem.write16(0x5f31,int((n-std::floor(n))*65536));
         g.mem.write(0x5f33,(color&0x100 ? 4 : 0)|(color&0x200 ? 2 : 0)|(color&0x400 ? 1 : 0));
@@ -50,8 +53,8 @@ int clip(lua_State* L) {
 }
 int color(lua_State* L) {
     auto& g=graphics(L);
-    int c=ink(L,g,1,6);
-    lua_pushinteger(L,g.pen());
+    int old=g.pen(), c=ink(L,g,1,6);
+    lua_pushinteger(L,old);
     g.mem.write(0x5f25,c);
     return 1;
 }

@@ -1,4 +1,5 @@
 """Check native replays against the seed-1 Lua reference recorded at 2922473.
+Starfall's RAM column was updated when drawing colours became persistent.
 
 For a local processed game and a saved phase 0 CSV, append
 --compare build/meson/game.p8 build/baseline/game.csv to the normal invocation.

@@ -235,3 +235,24 @@ cls() cursor(0,122)
 print("-") print("-")
 assert(pget(0,118)==peek(0x5f25)&15 and pget(0,124)==pget(0,118))
 reset()
+
+-- A colour given to any drawing function stays current; sset only reads it.
+for i,draw in ipairs({
+ function(c) pset(0,0,c) end, function(c) line(0,0,3,3,c) end, function(c) line(5,5,c) end,
+ function(c) rect(0,0,3,3,c) end, function(c) rectfill(0,0,3,3,c) end,
+ function(c) circ(9,9,3,c) end, function(c) circfill(9,9,3,c) end,
+ function(c) oval(0,0,3,3,c) end, function(c) ovalfill(0,0,3,3,c) end,
+ function(c) rrect(0,0,9,9,2,c) end, function(c) rrectfill(0,0,9,9,2,c) end,
+ function(c) print("a",0,0,c) end, function(c) print("",c) end,
+}) do
+ draw(0x20+i)
+ assert(peek(0x5f25)==0x20+i)
+ draw()
+ assert(peek(0x5f25)==0x20+i)
+end
+sset(0,0,3) cls(4) spr(0,0,0)
+assert(color(9)==0x2d and color()==9)
+rectfill(20,20,30,30,12)
+print("-",40,40)
+assert(pget(40,42)==12)
+reset()
