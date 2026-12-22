@@ -51,6 +51,8 @@ function api.stat(id)
     if id==6 then return parameter end
     if id==7 then return control.hz end
     if id>=16 and id<=26 then id=id+30 end
+    if id==30 then return false end
+    if id==31 then return "" end
     if id==57 then return audioStat(54)>=0 end
     if id>=46 and id<=56 then return audioStat(id) end
     if id>=80 and id<=95 and dates[id%10+1] then
@@ -59,6 +61,17 @@ function api.stat(id)
     if id==100 then return nil end
     if id==110 then return false end
     return 0
+end
+
+-- Accepted but ignored. The cart is read-only and is the only one installed,
+-- the console has no GPIO pins, and the pause menu has no custom entries.
+local function ignore() end
+for _,stub in ipairs({"menuitem","cstore","load","serial"}) do api[stub]=ignore end
+
+api.mapdraw = api.map
+function api.inext(list,i)
+    i = (i or 0)+1
+    if list[i]~=nil then return i,list[i] end
 end
 
 function api.stop(message)

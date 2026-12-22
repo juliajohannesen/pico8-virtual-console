@@ -52,3 +52,18 @@ assert(⬅️==0 and ➡️==1 and ⬆️==2 and ⬇️==3 and 🅾️==4 and �
 assert(#"❎⬅️"==2 and ord("❎")==151 and ord("◝")==255 and "あ"==chr(154))
 assert(btn(❎)==false and btnp(⬅️)==false and btn(0,1)==false and btn()==0)
 assert(█==0 and ▒==0x5a5a.8 and ●==0xf99f.8 and ▥==0x5555.8)
+
+-- Unsupported features are ignored instead of stopping the cart.
+menuitem(1,"restart",function() assert(false) end)
+menuitem(1)
+poke(0,1)
+cstore() cstore(0,0,16,"save.p8")
+reload(0,0,16,"save.p8")
+assert(peek(0)==1)
+reload(0,0,1)
+assert(peek(0)==0)
+load("other.p8","back","x")
+serial(0x804,0x4300,1)
+assert(stat(30)==false and stat(31)=="")
+mapdraw(0,0,0,0,1,1)
+for i,v in inext,{7,8} do assert(v==i+6) end

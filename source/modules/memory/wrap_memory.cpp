@@ -74,7 +74,7 @@ int copy(lua_State* L) {
     return 0;
 }
 int reload(lua_State* L) {
-    if (lua_toboolean(L,4)) return luaL_error(L,"external cartridge reload is unsupported");
+    if (lua_toboolean(L,4)) return 0; // No other carts are installed.
     auto& m=memory(L);
     int dst=lua_isnoneornil(L,1) ? 0 : address(L,1);
     int src=lua_isnoneornil(L,2) ? 0 : address(L,2);

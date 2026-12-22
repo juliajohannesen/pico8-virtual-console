@@ -423,7 +423,10 @@ still unsupported.
 The loader decodes `__gfx__`, `__map__`, `__gff__`, `__music__` and `__sfx__`
 into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 64 KiB of RAM and can restore ROM data through `reload()` up to address
-`0x42ff`. External carts and persistent saves are pending.
+`0x42ff`. Cartridge ROM is read-only.
+
+These functions are accepted but do nothing, so carts that use them still run:
+`menuitem`, `cstore`, `load`, `serial`, and `reload` from another cart.
 
 - `peek` and `poke` support consecutive bytes. The 2-byte variants use signed
   integers and the 4-byte variants use signed 16.16 values, both little-endian.
