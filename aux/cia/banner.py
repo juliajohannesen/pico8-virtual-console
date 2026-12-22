@@ -64,7 +64,7 @@ def _plaque_image(data):
     return image
 
 
-def _plaque(display_title):
+def _plaque(display_title, author):
     """User-supplied Galaga CIA, USA English CBMD slot 10, localized COMMON2 LA8 payload."""
     from PIL import ImageDraw, ImageFont
 
@@ -87,10 +87,16 @@ def _plaque(display_title):
         left, top, right, bottom = font.getbbox(text)
         return right - left <= 146 and bottom - top <= height
 
-    def lettering(font, text, center):
-        left, top, right, bottom = font.getbbox(text)
+    def lettering(font, text, center, height_of=None):
+        left, _, right, _ = font.getbbox(text)
+        _, top, _, bottom = font.getbbox(height_of or text)
         draw.text((172 - (right + left) // 2, center - (bottom + top) // 2),
                   text, font=font, fill=50)
+
+    def ellipsized(font, text, height):
+        while text and not fits(font, text.rstrip() + "…", height):
+            text = text[:-1]
+        return text.rstrip() + "…"
 
     text = display_title[:128]
     for size in range(20, 12, -1):
@@ -107,18 +113,27 @@ def _plaque(display_title):
             lettering(font, a, 14)
             lettering(font, b, 29)
         else:
-            while text and not fits(font, text.rstrip() + "…", 20):
-                text = text[:-1]
-            lettering(font, text.rstrip() + "…", 23)
-    lettering(font_at(15), "PICO-8", 43)
+            lettering(font, ellipsized(font, text, 20), 23)
+
+    # Smaller than the title, and clear of its second line.
+    author = author or "PICO-8"
+    for size in range(15, 8, -1):
+        font = font_at(size)
+        if fits(font, author, 14):
+            break
+    else:
+        author = ellipsized(font, author, 14)
+    # Center on capitals so descenders do not move the baseline.
+    lettering(font, author, 43, "PICO-8")
     pixels = face.load()
     data[1::2] = bytes(pixels[xy] for xy in _texels(*face.size))
     return data
 
 
-def localized_title(display_title):
+def localized_title(display_title, author=""):
+    """USA English plaque: the title above its author, or PICO-8 if unknown."""
     header = Path(__file__).with_name("vc-ue.cgfx-header").read_bytes()
-    return header + _plaque(display_title)
+    return header + _plaque(display_title, author)
 
 
 def encode(screen, label, vc_candidate=False):

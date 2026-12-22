@@ -20,6 +20,7 @@ except ImportError:  # Metadata generation still works without Pillow.
     Image = ImageDraw = ImageEnhance = ImageFilter = ImageStat = None
 
 
+DEFAULT_PUBLISHER = "P8VC"  # Stands in for an unknown author.
 PROFILES = {"game": "P8VC Game", "runtime": "P8VC Starfall"}
 # Raw captures and __label__ art can address all 32 palette colors; the
 # hardware/standby artwork uses the first 16 hardware colors (P8).
@@ -54,12 +55,12 @@ class Presentation:
     display_title: str
 
     @classmethod
-    def from_cart(cls, cart, profile="game", title="", publisher="P8VC", display_title=""):
+    def from_cart(cls, cart, profile="game", title="", publisher=DEFAULT_PUBLISHER, display_title=""):
         override = clean(title)
         name = override or PROFILES[profile]
         caption = clean(display_title) or override or cart_title(cart) or name
         return cls(smdh_field(name, 64), smdh_field(name, 128),
-                   smdh_field(clean(publisher) or "P8VC", 64), caption)
+                   smdh_field(clean(publisher) or DEFAULT_PUBLISHER, 64), caption)
 
 
 def crisp_pixel_downsample(img_rgb, size):
@@ -239,7 +240,8 @@ def generate(cart_path, output, screen=None, vc_candidate=True, **options):
     model = scene.encode(game, label if label is not None else standby_screen(), vc_candidate)
     localized = None
     if vc_candidate:
-        localized = scene.localized_title(presentation.display_title)
+        author = presentation.publisher if presentation.publisher != DEFAULT_PUBLISHER else ""
+        localized = scene.localized_title(presentation.display_title, author)
         Path(f"{output}-banner-ue.cgfx").write_bytes(localized)
     Path(f"{output}-banner.cgfx").write_bytes(model)
     for suffix, eye in (("", 0), ("-left", -1), ("-right", 1)):
@@ -257,5 +259,5 @@ if __name__ == "__main__":
     parser.add_argument("--screen", type=Path, help="raw screen capture from screen-capture")
     parser.add_argument("--title", default="", help="override SMDH titles")
     parser.add_argument("--display-title", default="", help="override JSON display title")
-    parser.add_argument("--publisher", default="P8VC")
+    parser.add_argument("--publisher", default=DEFAULT_PUBLISHER)
     generate(**vars(parser.parse_args()))

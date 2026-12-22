@@ -211,6 +211,11 @@ class Artwork(unittest.TestCase):
             original = [file.read_bytes() for file in files]
             home.generate(cart, prefix, profile="runtime", title=title)
             self.assertEqual(original, [file.read_bytes() for file in files])
+            # The author reaches the plaque without touching the hardware model.
+            home.generate(cart, prefix, profile="runtime", title=title, publisher="Zep")
+            self.assertEqual(files[2].read_bytes(), home.scene.localized_title(title, "Zep"))
+            self.assertNotEqual(files[2].read_bytes(), plaque)
+            self.assertEqual(files[3].read_bytes(), model)
             # A new title changes the plaque and metadata, not the hardware model.
             home.generate(cart, prefix, profile="runtime", title="Different title")
             self.assertEqual(files[3].read_bytes(), model)
@@ -293,8 +298,8 @@ class Artwork(unittest.TestCase):
             background.paste(original.getpixel((245, y)), (94, y, 246, y + 1))
         self.assertEqual(ImageChops.difference(original, background).getbbox(), (107, 17, 238, 47))
 
-        def plaque(text):
-            data = inspect_locale(home.scene.localized_title(text))
+        def plaque(text, author=""):
+            data = inspect_locale(home.scene.localized_title(text, author))
             self.assertEqual(data[::2], source[::2])
             face = decode(data)
             self.assertEqual(home.scene._plaque_image(data).getchannel("L").tobytes(),
@@ -307,6 +312,22 @@ class Artwork(unittest.TestCase):
         left, top, right, bottom = platform
         self.assertTrue(140 < left < right < 204 and 35 < top < bottom < 52)
         self.assertAlmostEqual((left + right) / 2, 172, delta=1)
+
+        # The author replaces the platform and stays on its own line.
+        bare = background.tobytes()
+        self.assertEqual(plaque("", "PICO-8").tobytes(), blank.tobytes())
+        lines = {}
+        for author in ("Maddy Thorson & Noel Berry", "zep", "jpqgy ÅÉ", "W" * 63, "W" * 60):
+            face = plaque("", author)
+            self.assertNotIn(face.tobytes(), (blank.tobytes(), bare))
+            left, top, right, bottom = ImageChops.difference(face, background).getbbox()
+            self.assertTrue(98 <= left < right <= 246 and 33 < top < bottom < 54, author)
+            self.assertAlmostEqual((left + right) / 2, 172, delta=2)
+            lines[author] = right - left
+        self.assertEqual(plaque("", "W" * 63).tobytes(), plaque("", "W" * 60).tobytes())
+        self.assertNotEqual(plaque("", "Maddy Thorson & Noel Berry").tobytes(),
+                            plaque("", "Maddy Thorson & Noel Berr").tobytes())
+        self.assertLess(lines["zep"], lines["Maddy Thorson & Noel Berry"])
 
         def ink_bounds(text):
             left, top, right, bottom = ImageChops.difference(plaque(text), blank).getbbox()

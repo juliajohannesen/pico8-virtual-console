@@ -26,7 +26,7 @@ python3 -B builder/standalone/build.py \
   --internal-title P8VCGame --product-code P8VG --unique-id 0xF8C73
 ```
 
-Every CIA has the Virtual Console HOME banner (plaque in the USA English slot)
+Every CIA has the Virtual Console HOME banner (plaque with title and author in the USA English slot)
 and the PICO-8 startup chime.
 
 Python and Pillow must already be available when running directly from a
