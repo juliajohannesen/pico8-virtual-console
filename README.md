@@ -44,12 +44,14 @@ The virtual console menu can:
 
 Restore points and cart saves are kept in `/3ds/p8vc/` on the SD card.
 
-## Known Limitations
+## What Works
 
 Most of the PICO-8 API! Graphics, sound and music are well tested, `cartdata`,
 `flip` loops and P8SCII text as well.
 
-However, some features are deliberately omitted:
+## What Doesn't
+
+Some features are deliberately omitted:
 
 - `menuitem`, `cstore`, `load` and `serial` do nothing. Carts that call them
   still run.
