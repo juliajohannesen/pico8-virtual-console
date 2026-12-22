@@ -47,6 +47,8 @@ def main():
     assert cia[ncch + 0x150:ncch + 0x15A] == f"CTR-H-{args.product_code}".encode()
     assert cia[ncch + 0x200:ncch + 0x200 + len(args.internal_title)] == args.internal_title.encode()
 
+    cia_banner.check_memory_mappings(cia)
+
     smdh = cia_banner.extract_exefs(cia)[b"icon"]
     assert args.title.encode("utf-16-le") in smdh, "SMDH title missing"
     cia_banner.check_icon(cia, ROOT / "aux" / "cia" / "vc-icon-frame.png")
@@ -63,7 +65,7 @@ def main():
 
     print(f"{cia_path.name}: {len(cia)} bytes, sha256 {hashlib.sha256(cia).hexdigest()}")
     print(f"{hbl_path.name}: {len(hbl)} bytes, sha256 {hashlib.sha256(hbl).hexdigest()}")
-    print("Verified NCCH identity, SMDH title, official VC icon frame, VC CGFX slots, "
+    print("Verified NCCH identity, memory mappings, SMDH title, official VC icon frame, VC CGFX slots, "
           "startup CWAV and bundled menu icons")
     return 0
 

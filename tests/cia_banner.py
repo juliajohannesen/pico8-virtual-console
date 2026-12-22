@@ -61,6 +61,19 @@ def extract_exefs(cia):
     return entries
 
 
+def check_memory_mappings(cia):
+    # Emulators may map DSP memory regardless; a console faults in ndspInit
+    # unless the exheader's kernel capabilities ask for it.
+    ncch = sum((u32(cia, off) + 63) & ~63 for off in (0, 8, 12, 16))
+    for region in (0x400, 0x800):  # access control info, then its signed limit
+        caps = struct.unpack_from("<28I", cia, ncch + region + 0x170)
+        pages = [cap & 0x1FFFFF for cap in caps if cap >> 21 == 0x7FC]
+        # Pairs of start/end pages. Bit 20 marks read-only on the start page
+        # and normal memory rather than I/O on the end page.
+        assert (0x1FF00, 0x1FF80) in zip(pages[::2], pages[1::2]), "DSP memory is not mapped"
+        assert (0x11F000, 0x11F600) in zip(pages[::2], pages[1::2]), "VRAM is not mapped"
+
+
 def extract_banner(cia):
     entries = extract_exefs(cia)
     banner = entries[b"banner"]

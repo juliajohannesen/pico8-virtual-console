@@ -72,6 +72,7 @@ def main():
         assert cia[ncch + 0x18F] & 4, "homebrew NCCH should remain unencrypted"
         assert int.from_bytes(cia[ncch + 0x118:ncch + 0x120], "little") == 0x000400000F8C7400
         assert cia[ncch + 0x150:ncch + 0x15A] == b"CTR-H-P8VT"
+        cia_banner.check_memory_mappings(cia)
         assert cia[ncch + 0x200:ncch + 0x208] == b"P8VCTest"
         smdh = cia_banner.extract_exefs(cia)[b"icon"]
         assert "Standalone Test".encode("utf-16-le") in smdh

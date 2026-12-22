@@ -31,6 +31,12 @@ AccessControlInfo:
   Priority: 16
   MaxCpu: 0x9E
   HandleTableSize: 0x200
+  # A CIA gets only the mappings listed here (a 3DSX inherits its host's).
+  # libctru's ndsp writes to DSP memory directly and faults without the first.
+  IORegisterMapping:
+    - 1ff00000-1ff7ffff
+  MemoryMapping:
+    - 1f000000-1f5fffff:r
   SystemCallAccess:
     ControlMemory: 1
     QueryMemory: 2
