@@ -62,6 +62,7 @@ bool Machine::load(const std::string& dir,const std::string& path,
     seed=initialSeed;
     updateSeconds=drawSeconds=0;
     environment=dir;
+    saves.clear();
     return cartridge.load(path,original,memory,error) && boot(0);
 }
 
@@ -73,6 +74,7 @@ bool Machine::boot(unsigned mask) {
     } else lua_pushliteral(L,"");
     restart=false;
     rateHz=30;
+    saves.close();
     memory.reset();
     graphics.reset();
     input.reset(mask);
@@ -88,6 +90,7 @@ bool Machine::boot(unsigned mask) {
     lua_createtable(L,0,128);
     installMemory(L,memory);
     installGraphics(L,graphics);
+    saves.install(L);
     input.install(L);
     audio.install(L);
     math.install(L);
@@ -151,11 +154,12 @@ void Machine::forget() {
 
 bool Machine::checkpoint() {
     if (!L || !error.empty() || !stopped.empty()) return false;
-    auto saved=std::unique_ptr<Snapshot>(new(std::nothrow) Snapshot);
+    auto saved=std::unique_ptr<Snapshot>(new(std::nothrow) Snapshot(memory));
     if (!saved || !heap.save()) return false;
     saved->cart=cartridgeId();
     saved->ram=memory.bytes();
     audio.capture(saved->audio);
+    saved->saves.restore(saves);
     saved->input=input;
     saved->math=math;
     std::copy_n(graphics.secondary,16,saved->secondary);
@@ -176,6 +180,7 @@ bool Machine::rewind() {
     heap.restore();
     memory.restore(saved.ram);
     audio.restore(saved.audio);
+    saves.restore(saved.saves);
     input=saved.input;
     math=saved.math;
     std::copy_n(saved.secondary,16,graphics.secondary);

@@ -35,12 +35,14 @@ void run() {
     auto boot=[](p8::Machine& vm,int seed) {
         return vm.load("romfs:/game","romfs:/game/game.p8","romfs:/game/game.src",seed);
     };
+    const char* saveDir="sdmc:/3ds/p8vc";
+    mkdir("sdmc:/3ds",0777);
+    mkdir(saveDir,0777);
+    machine->saves.directory=saveDir;
     history.seed=newSeed();
     if (!display->init()) machine->error = "Display initialization failed";
     else if (boot(*machine,history.seed)) {
-        mkdir("sdmc:/3ds",0777);
-        mkdir("sdmc:/3ds/p8vc",0777);
-        slot->open("sdmc:/3ds/p8vc",machine->cartridgeId());
+        slot->open(saveDir,machine->cartridgeId());
         display->setPreview(*slot);
     }
     bool stats = false, refresh = true, first = true, console = false;
@@ -68,6 +70,7 @@ void run() {
         input.focus={Action::Cancel};
         refresh=true;
     };
+    double flushed=0;
     double fadeStart=0, resetReveal=-1;
     float fadeFrom=1;
     u32 consumed=0;
@@ -81,6 +84,7 @@ void run() {
         if (down & KEY_START) break;
         if (!machine->error.empty() || (!first && !machine->stopped.empty())) {
             if (!console) {
+                machine->saves.flush();
                 consoleInit(GFX_BOTTOM,nullptr);
                 console = true;
                 refresh = true;
@@ -138,6 +142,7 @@ void run() {
                 audio->replay(false);
                 if (!cancel && ok && slot->matches(*candidate)) {
                     machine=std::move(candidate);
+                    machine->saves.attach(saveDir);
                     machine->checkpoint();
                     audio->start();
                     finishLoad();
@@ -151,6 +156,7 @@ void run() {
             }
         } else if (menu==Menu::Play && (down & KEY_TOUCH) && !first) {
             menu=Menu::Pause;
+            machine->saves.flush();
             input={};
             taps=0;
             last=now();
@@ -193,6 +199,7 @@ void run() {
                         audio->capture(*previousAudio);
                         audio->replay(true);
                         candidate=std::make_unique<p8::Machine>(audio.get());
+                        candidate->saves.replay=slot->initialSaves();
                         boot(*candidate,slot->history().seed);
                         cursor=0;
                         loadProgress=0;
@@ -265,6 +272,11 @@ void run() {
             if (!machine->stopped.empty()) refresh=true;
         }
         if (!machine->error.empty()) continue;
+        // At most a second of saved data is lost if the battery runs out.
+        if (current-flushed>=1) {
+            machine->saves.flush();
+            flushed=current;
+        }
         double begin = now();
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         wait += now()-begin;
@@ -305,6 +317,7 @@ void run() {
         }
         display->present(shade);
     }
+    machine->saves.flush();
 }
 }
 

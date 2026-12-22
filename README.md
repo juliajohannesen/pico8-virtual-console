@@ -425,6 +425,10 @@ into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 64 KiB of RAM and can restore ROM data through `reload()` up to address
 `0x42ff`. Cartridge ROM is read-only.
 
+`cartdata(id)` opens 64 persistent numbers for `dget` and `dset`, also mapped
+to `0x5e00`. The 3DS stores them in `sdmc:/3ds/p8vc/<id>.p8d`, shared by every
+cart that uses the same id. Loading a restore point also restores this data.
+
 These functions are accepted but do nothing, so carts that use them still run:
 `menuitem`, `cstore`, `load`, `serial`, and `reload` from another cart.
 

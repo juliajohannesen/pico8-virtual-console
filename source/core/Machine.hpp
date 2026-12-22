@@ -1,6 +1,7 @@
 #pragma once
 #include "Cartridge.hpp"
 #include "LuaHeap.hpp"
+#include "SaveData.hpp"
 #include "modules/audio/Audio.hpp"
 #include "modules/graphics/Graphics.hpp"
 #include "modules/text/Text.hpp"
@@ -31,6 +32,7 @@ public:
     void forget();
     std::string error, stopped;
     double updateSeconds = 0, drawSeconds = 0;
+    SaveData saves{memory};
 
 private:
     std::unique_ptr<Audio> headless;
@@ -43,7 +45,9 @@ private:
     Math math;
     LuaHeap heap;
     struct Snapshot {
+        explicit Snapshot(Memory& memory) : saves(memory) {}
         std::array<uint8_t,65536> ram;
+        SaveData saves;
         AudioState audio;
         Input input;
         Math math;

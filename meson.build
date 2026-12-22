@@ -6,6 +6,7 @@ subdir('vendor/z8lua')
 core = files(
     'source/core/LuaHeap.hpp', 'source/core/RestorePoint.cpp', 'source/core/RestorePoint.hpp',
     'source/core/Cartridge.cpp', 'source/core/Cartridge.hpp', 'source/core/Charset.hpp',
+    'source/core/SaveData.cpp', 'source/core/SaveData.hpp',
     'source/modules/input/Input.hpp', 'source/modules/input/wrap_input.cpp',
     'source/modules/math/Math.hpp', 'source/modules/math/wrap_math.cpp',
     'source/modules/audio/Audio.hpp', 'source/modules/audio/wrap_audio.cpp',

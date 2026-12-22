@@ -19,6 +19,7 @@ class RestorePoint {
     uint64_t cart=0, ram=0;
     int64_t created=0;
     History saved;
+    std::vector<Save> saves;
     std::string path;
     bool valid=false;
     bool read(const std::string&);
@@ -33,6 +34,8 @@ public:
     bool save(Machine&,const History&);
     // A cold load is built off-screen. The caller advances it in batches.
     const History& history() const { return saved; }
+    // Cart data the candidate must start with to repeat the session.
+    const std::vector<Save>& initialSaves() const { return saves; }
     bool matches(const Machine& candidate) const {
         return valid && candidate.cartridgeId()==cart && candidate.ramId()==ram;
     }
