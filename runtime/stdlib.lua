@@ -29,6 +29,7 @@ local function count(list, value)
 end
 
 local function all(list)
+    if list==nil then return function() return nil end end
     local i, seen = 0,removed[list]
     return function()
         local change = removed[list]

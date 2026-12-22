@@ -2,6 +2,8 @@ __lua__
 -- Exercises PICO-8 builtins and fixed-point behavior under native-host/z8lua.
 assert(not io and not os and not debug and not require and not loadstring)
 assert(not p8audio and not p8native)
+for value in all(nil) do assert(false) end
+foreach(nil,function() assert(false) end)
 assert(band(7,3)==3 and bxor(5,6)==3 and bnot(0)==0xffff.ffff)
 assert(shr(-2,1)==-1 and lshr(-2,1)==32767)
 assert(rotl(-32768,1)==0x0.0001 and rotr(0x0.0001,1)==-32768)
