@@ -107,7 +107,7 @@ echo "== Smoke build from the AppDir"
     cat "$work/smoke.log"
     exit 1
 }
-test -s "$work/smoke/output/Stdlib.cia" && test -s "$work/smoke/output/Stdlib.3dsx"
+test -s "$work/smoke/output/Orrery.cia" && test -s "$work/smoke/output/Orrery.3dsx"
 find "$work" -maxdepth 1 -name '*.pyc' -delete
 
 echo "== AppImage"

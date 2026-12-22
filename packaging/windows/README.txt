@@ -9,8 +9,12 @@ the prebuilt 3DS runtime and the packaging tools (makerom, bannertool,
 looks for the "python" and "resources" folders next to itself.
 
 Interactive builds run in a private temporary folder; when a build finishes,
-choose where to save each CIA/3DSX package. Batch builds (below) export to the
-current folder unless --output-dir or --build-dir is given.
+choose where to save each CIA/3DSX package. Selecting a cartridge fills the
+Title, Developer and Internal title fields and shows its label or emblem as the
+icon preview; batch builds use those autofilled values too.
+
+Batch builds (below) export to the current folder unless --output-dir or
+--build-dir is given.
 
 Command line (batch) use, for example from PowerShell:
 

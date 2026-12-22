@@ -21,7 +21,15 @@ python3 -B builder/standalone/build.py \
 A source checkout needs Python and Pillow; a packaged Windows application uses
 its bundled Python environment. See `builder/standalone/README.md` for the
 bundle layout, tool provenance, and maintainer-only runtime refresh commands.
-The remaining sections describe full-source and maintainer builds.
+
+When a cartridge is selected in the builder window, its first two Lua comment
+lines (or the `__meta:title__` block) fill the Title, Developer and Internal
+title fields, and its `__label__` art or Starfall emblem appears as the icon
+preview. Hand-edited fields stay put; choosing a different cartridge with
+Browse starts a fresh autofill. Batch mode (`--build`) and `--screenshot`
+use the same autofilled values. The read-only probe lives in
+`builder/standalone/cart_info.py`; the remaining sections describe
+full-source and maintainer builds.
 
 ## Setup
 

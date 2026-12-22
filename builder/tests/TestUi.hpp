@@ -20,4 +20,10 @@ private slots:
     void controllerValidationFailureIsReportedInUi();
     void environmentPreflightRunsOffUiThreadAndCanBeCanceled();
     void explicitBuildDirStillExportsToOutput();
+    void cartAutofillAndManualEdits();
+    void browseDifferentCartResetsAndRefills();
+    void staleCartInfoResultsIgnored();
+    void cartInfoFailureFallsBackAndBuilds();
+    void buildWaitsForCartInfo();
+    void iconChangeResetAndCustomAssetsSync();
 };

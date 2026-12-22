@@ -46,7 +46,9 @@ while `--build` exports to the current directory unless `--output-dir` or
 3DSX checks (NCCH identity, SMDH title, official VC icon frame, VC CGFX slots,
 startup CWAV) to a package's exported files. `appimage/container.sh` runs a real
 batch build from the AppDir before packing; `windows/build.sh --test` runs one
-under Wine and also captures the real GUI under Xvfb.
+under Wine and also captures the real GUI under Xvfb. The smoke cart
+`carts/stdlib.p8` has the title line `-- Orrery`, so batch autofill exports
+`Orrery.cia` and `Orrery.3dsx`.
 
 Expected, harmless differences from a source-checkout build:
 

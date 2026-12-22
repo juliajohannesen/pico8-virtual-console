@@ -367,56 +367,24 @@ void BuildController::beginStandalone()
         return;
     }
 
-    QString driver = m_options.standaloneDriver.trimmed();
-    if (!driver.isEmpty()) {
-        driver = resolveRepoPath(driver);
-    } else {
-        driver = QDir(m_repoRoot).filePath(QStringLiteral("builder/standalone/build.py"));
-        if (!QFileInfo(driver).isFile()) {
-            const QString bundled = QDir(QCoreApplication::applicationDirPath())
-                .filePath(QStringLiteral("resources/builder/standalone/build.py"));
-            if (QFileInfo(bundled).isFile()) {
-                driver = bundled;
-            }
-        }
-    }
+    const QString driver = standaloneDriverPath(m_options, m_repoRoot);
     if (!QFileInfo(driver).isFile()) {
         const QString message = QStringLiteral("Standalone build driver is missing: %1").arg(driver);
         finishFailure(message, message);
         return;
     }
 
-    QString python = m_options.pythonProgram.trimmed();
-#if defined(Q_OS_WIN)
-    if (python.isEmpty() || python == QLatin1String("python3")) {
-        const QStringList candidates = {
-            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("python/python.exe")),
-            QDir(m_repoRoot).filePath(QStringLiteral("builder/runtime/python/python.exe")),
-        };
-        python = QStringLiteral("python");
-        for (const QString& candidate : candidates) {
-            if (QFileInfo(candidate).isFile()) {
-                python = candidate;
-                break;
-            }
-        }
-    }
-#else
-    if (python.isEmpty()) {
-        python = QStringLiteral("python3");
-    }
-#endif
+    const QString python = standalonePythonProgram(m_options, m_repoRoot);
 
     setPhase(BuildPhase::PrepareCart);
     appendLog(QStringLiteral("Standalone engine: using the prebuilt ARM runtime; Meson and Toolbx are not required."));
-    QStringList arguments = {
-        QStringLiteral("-B"), driver,
-        QStringLiteral("--mode"),
-        m_profile.mode == PackageMode::StarfallRuntime ? QStringLiteral("runtime") : QStringLiteral("game"),
-        QStringLiteral("--cart"), resolveRepoPath(m_profile.cartPath),
-        QStringLiteral("--build-dir"), m_buildDir,
-        QStringLiteral("--formats"),
-    };
+    QStringList arguments = standalonePythonInvocation(driver);
+    arguments << QStringLiteral("--mode")
+              << (m_profile.mode == PackageMode::StarfallRuntime ? QStringLiteral("runtime")
+                                                                 : QStringLiteral("game"))
+              << QStringLiteral("--cart") << resolveRepoPath(m_profile.cartPath)
+              << QStringLiteral("--build-dir") << m_buildDir
+              << QStringLiteral("--formats");
     if (m_profile.buildCia) {
         arguments << QStringLiteral("cia");
     }
@@ -1072,6 +1040,54 @@ bool BuildController::saveLog(const QString& path, QString* error) const
         error->clear();
     }
     return true;
+}
+
+QString standaloneDriverPath(const BuildOptions& options, const QString& repoRoot)
+{
+    const QString root = QDir::cleanPath(QDir(repoRoot.trimmed().isEmpty() ? QDir::currentPath() : repoRoot).absolutePath());
+    QString driver = options.standaloneDriver.trimmed();
+    if (!driver.isEmpty()) {
+        return QDir::cleanPath(QDir::isAbsolutePath(driver) ? driver : QDir(root).filePath(driver));
+    }
+    driver = QDir(root).filePath(QStringLiteral("builder/standalone/build.py"));
+    if (!QFileInfo(driver).isFile()) {
+        const QString bundled = QDir(QCoreApplication::applicationDirPath())
+            .filePath(QStringLiteral("resources/builder/standalone/build.py"));
+        if (QFileInfo(bundled).isFile()) {
+            driver = bundled;
+        }
+    }
+    return driver;
+}
+
+QString standalonePythonProgram(const BuildOptions& options, const QString& repoRoot)
+{
+    QString python = options.pythonProgram.trimmed();
+#if defined(Q_OS_WIN)
+    if (python.isEmpty() || python == QLatin1String("python3")) {
+        const QStringList candidates = {
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("python/python.exe")),
+            QDir(repoRoot).filePath(QStringLiteral("builder/runtime/python/python.exe")),
+        };
+        python = QStringLiteral("python");
+        for (const QString& candidate : candidates) {
+            if (QFileInfo(candidate).isFile()) {
+                python = candidate;
+                break;
+            }
+        }
+    }
+#else
+    if (python.isEmpty()) {
+        python = QStringLiteral("python3");
+    }
+#endif
+    return python;
+}
+
+QStringList standalonePythonInvocation(const QString& scriptPath)
+{
+    return { QStringLiteral("-B"), scriptPath };
 }
 
 QString BuildController::summarizeFailure(BuildPhase phase,

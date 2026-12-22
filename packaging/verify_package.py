@@ -6,7 +6,7 @@ built by the AppImage or the Windows executable in batch mode
 (`--format both --vc-banner --build`), so packaging regressions surface without
 an emulator.
 
-    python3 packaging/verify_package.py OUTPUT_DIR --title Stdlib
+    python3 packaging/verify_package.py OUTPUT_DIR --title Orrery --internal-title Orrery
 """
 
 import argparse

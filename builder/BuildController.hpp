@@ -68,6 +68,11 @@ struct BuildOptions {
     int cancelGraceMs = 2000;
 };
 
+// Shared standalone-engine process setup used by builds and metadata probes.
+QString standaloneDriverPath(const BuildOptions& options, const QString& repoRoot);
+QString standalonePythonProgram(const BuildOptions& options, const QString& repoRoot);
+QStringList standalonePythonInvocation(const QString& scriptPath);
+
 class BuildController : public QObject {
     Q_OBJECT
 

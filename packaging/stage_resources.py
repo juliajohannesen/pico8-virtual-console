@@ -21,6 +21,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 TRACKED_PREFIXES = (
     "builder/standalone/build.py",
+    "builder/standalone/cart_info.py",
     "builder/runtime/arm/",
     "compiler/",
     "aux/cia/",

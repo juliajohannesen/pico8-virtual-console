@@ -172,6 +172,7 @@ int main(int argc, char** argv)
     p8vc::MainWindow window(args);
     window.show();
     if (parser.isSet(QStringLiteral("screenshot")) && !args.batch) {
+        window.waitForCartInfo(10000);
         app.processEvents();
         return window.grab().save(args.screenshotPath) ? 0 : 1;
     }

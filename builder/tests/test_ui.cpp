@@ -11,12 +11,16 @@
 #include <QFileInfo>
 #include <QGroupBox>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -116,13 +120,143 @@ QString expectedInitialSaveDir()
     return QDir::cleanPath(dir);
 }
 
-bool makeIconPng(const QString& path)
+bool makeIconPngColor(const QString& path, const QColor& color)
 {
     const QFileInfo info(path);
     QDir().mkpath(info.absolutePath());
     QImage image(48, 48, QImage::Format_ARGB32);
-    image.fill(qRgba(220, 40, 60, 255));
+    image.fill(color);
     return image.save(path, "PNG");
+}
+
+bool makeIconPng(const QString& path)
+{
+    return makeIconPngColor(path, QColor(220, 40, 60));
+}
+
+bool writeFakeCartInfoScript(const QString& repoRoot)
+{
+    const QString path = QDir(repoRoot).filePath(QStringLiteral("builder/standalone/cart_info.py"));
+    const QByteArray script = QByteArrayLiteral(R"P8VCINFO(import json, os, struct, sys, time, zlib
+
+args = sys.argv[1:]
+def option(name):
+    if name in args:
+        return args[args.index(name) + 1]
+    return ""
+cart = option("--cart")
+icon_out = option("--icon-out")
+log_path = os.environ.get("FAKE_CART_INFO_LOG")
+if log_path:
+    try:
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "argv": sys.argv,
+                "dont_write_bytecode": bool(sys.flags.dont_write_bytecode),
+                "isolated": bool(sys.flags.isolated),
+                "pythonpath": os.environ.get("PYTHONPATH", ""),
+            }) + "\n")
+    except OSError:
+        pass
+stem = os.path.basename(cart).lower()
+if "slow" in stem:
+    time.sleep(float(os.environ.get("FAKE_CART_INFO_SLEEP", "0.5")))
+try:
+    with open(cart, "r", encoding="utf-8", errors="replace") as handle:
+        lines = handle.read().splitlines()
+except OSError:
+    print("fake cart_info: cannot read cartridge", file=sys.stderr)
+    sys.exit(1)
+if "fail" in stem or any("FAIL_METADATA" in line for line in lines):
+    print("fake cart_info: failed to parse\nsecond line", file=sys.stderr)
+    sys.exit(1)
+title = ""
+developer = ""
+has_icon = False
+for line in lines:
+    text = line.strip()
+    if text.startswith("-- title:"):
+        title = text[len("-- title:"):].strip()
+    elif text.startswith("-- developer:"):
+        developer = text[len("-- developer:"):].strip()
+    elif text == "-- icon":
+        has_icon = True
+if has_icon and icon_out:
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    if "celeste" in stem:
+        color = bytes([20, 120, 220, 255])
+    elif "other" in stem:
+        color = bytes([200, 200, 20, 255])
+    else:
+        color = bytes([220, 40, 60, 255])
+    raw = b"".join(b"\x00" + color * 48 for _ in range(48))
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", 48, 48, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw))
+           + chunk(b"IEND", b""))
+    with open(icon_out, "wb") as handle:
+        handle.write(png)
+internal = title.replace(" ", "") or "P8VCGame"
+json.dump({"title": title, "developer": developer, "internal_title": internal,
+           "icon": has_icon, "icon_source": "label" if has_icon else "none"},
+          sys.stdout)
+sys.stdout.write("\n")
+)P8VCINFO");
+    return writeBytes(path, script);
+}
+
+bool writeMetadataCart(const QString& repoRoot,
+                       const QString& relativePath,
+                       const QString& title,
+                       const QString& developer,
+                       bool icon,
+                       bool fail = false)
+{
+    QByteArray cart = QByteArrayLiteral(
+        "pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n");
+    if (!title.isEmpty()) {
+        cart += "-- title: " + title.toUtf8() + "\n";
+    }
+    if (!developer.isEmpty()) {
+        cart += "-- developer: " + developer.toUtf8() + "\n";
+    }
+    if (icon) {
+        cart += "-- icon\n";
+    }
+    if (fail) {
+        cart += "-- FAIL_METADATA\n";
+    }
+    cart += "print(1)\n";
+    return writeBytes(QDir(repoRoot).filePath(relativePath), cart);
+}
+
+QColor previewCenterColor(MainWindow& window)
+{
+    auto* label = window.findChild<QLabel*>(QStringLiteral("iconPreview"));
+    if (!label) {
+        return {};
+    }
+    const QPixmap pixmap = label->pixmap();
+    if (pixmap.isNull()) {
+        return {};
+    }
+    const QImage image = pixmap.toImage();
+    return image.pixelColor(image.width() / 2, image.height() / 2);
+}
+
+int logLineCount(MainWindow& window, const QString& needle)
+{
+    int count = 0;
+    auto* log = window.findChild<QPlainTextEdit*>(QStringLiteral("logEdit"));
+    const QString text = log ? log->toPlainText() : QString();
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        if (line.contains(needle)) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 void makeBclim(const QString& path, int size)
@@ -290,6 +424,8 @@ void TestUi::init()
     qunsetenv("FAKE_MESON_FAIL_MESSAGE");
     qunsetenv("FAKE_MESON_SLOW_TARGET");
     qunsetenv("FAKE_MESON_SLOW_PID_FILE");
+    qunsetenv("FAKE_CART_INFO_LOG");
+    qunsetenv("FAKE_CART_INFO_SLEEP");
     QSettings settings;
     settings.clear();
     settings.sync();
@@ -302,6 +438,8 @@ void TestUi::cleanup()
     qunsetenv("FAKE_MESON_FAIL_MESSAGE");
     qunsetenv("FAKE_MESON_SLOW_TARGET");
     qunsetenv("FAKE_MESON_SLOW_PID_FILE");
+    qunsetenv("FAKE_CART_INFO_LOG");
+    qunsetenv("FAKE_CART_INFO_SLEEP");
 }
 
 void TestUi::initialFormAndPrototypeBehaviors()
@@ -1140,6 +1278,488 @@ exit 0
     QVERIFY(!QFileInfo::exists(buildDir + QStringLiteral(".p8vc-builder.lock")));
     QVERIFY2(!QFileInfo::exists(tempRoot), qPrintable(tempRoot));
     QTest::qWait(850);
+}
+
+
+void TestUi::cartAutofillAndManualEdits()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/celeste.p8"),
+                              QStringLiteral("Celeste"),
+                              QStringLiteral("matt thorson + noel berry"), true));
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/other.p8"),
+                              QStringLiteral("Other Game"), QStringLiteral("Other Dev"), true));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString infoLog = QDir(temp.path()).filePath(QStringLiteral("cart-info.log"));
+    qputenv("FAKE_CART_INFO_LOG", infoLog.toUtf8());
+    const bool hadPythonPath = qEnvironmentVariableIsSet("PYTHONPATH");
+    const QByteArray oldPythonPath = qgetenv("PYTHONPATH");
+    qputenv("PYTHONPATH", QByteArrayLiteral("fake-pythonpath"));
+    auto restorePythonPath = qScopeGuard([&]() {
+        if (hadPythonPath) {
+            qputenv("PYTHONPATH", oldPythonPath);
+        } else {
+            qunsetenv("PYTHONPATH");
+        }
+    });
+    Q_UNUSED(restorePythonPath);
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/celeste.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("Celeste"); }));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("matt thorson + noel berry"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("Celeste"));
+    QCOMPARE(previewCenterColor(window), QColor(20, 120, 220));
+    QVERIFY(logOf(window).contains(QStringLiteral("matt thorson + noel berry")) == false);
+    auto* resetButton = window.findChild<QPushButton*>(QStringLiteral("iconResetButton"));
+    QVERIFY(resetButton != nullptr);
+    QVERIFY(!resetButton->isEnabled());
+    bool developerLabel = false;
+    for (auto* label : window.findChildren<QLabel*>()) {
+        const QString text = label->text();
+        if (text == QLatin1String("Developer:") || text == QLatin1String("&Developer:")) {
+            developerLabel = true;
+        }
+        QVERIFY2(!text.contains(QStringLiteral("Publisher:")), qPrintable(text));
+    }
+    QVERIFY(developerLabel);
+
+    QVERIFY(waitFor([&]() { return QFileInfo(infoLog).size() > 0; }));
+    QFile infoFile(infoLog);
+    QVERIFY(infoFile.open(QIODevice::ReadOnly));
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(infoFile.readLine(), &parseError);
+    QVERIFY2(parseError.error == QJsonParseError::NoError, qPrintable(parseError.errorString()));
+    const QJsonObject invocation = document.object();
+    QVERIFY(invocation.value(QStringLiteral("dont_write_bytecode")).toBool());
+    QVERIFY(!invocation.value(QStringLiteral("isolated")).toBool());
+    QCOMPARE(invocation.value(QStringLiteral("pythonpath")).toString(), QStringLiteral("fake-pythonpath"));
+    QStringList loggedArgs;
+    const QJsonArray argv = invocation.value(QStringLiteral("argv")).toArray();
+    for (const QJsonValue& value : argv) {
+        loggedArgs.append(value.toString());
+    }
+    QVERIFY(!loggedArgs.isEmpty());
+    QCOMPARE(QDir::cleanPath(loggedArgs.first()),
+             QDir(repoRoot).filePath(QStringLiteral("builder/standalone/cart_info.py")));
+    const int cartIndex = loggedArgs.indexOf(QStringLiteral("--cart"));
+    QVERIFY(cartIndex >= 0 && cartIndex + 1 < loggedArgs.size());
+    QCOMPARE(loggedArgs.at(cartIndex + 1), QDir(repoRoot).filePath(QStringLiteral("carts/celeste.p8")));
+    QVERIFY(loggedArgs.contains(QStringLiteral("--icon-out")));
+
+    auto* titleEdit = window.findChild<QLineEdit*>(QStringLiteral("titleEdit"));
+    auto* publisherEdit = window.findChild<QLineEdit*>(QStringLiteral("publisherEdit"));
+    auto* internalEdit = window.findChild<QLineEdit*>(QStringLiteral("internalTitleEdit"));
+    QVERIFY(titleEdit && publisherEdit && internalEdit);
+    titleEdit->setFocus();
+    titleEdit->selectAll();
+    QTest::keyClicks(titleEdit, QStringLiteral("Manual Title"));
+    publisherEdit->setFocus();
+    publisherEdit->selectAll();
+    QTest::keyClicks(publisherEdit, QStringLiteral("Manual Dev"));
+    internalEdit->setFocus();
+    internalEdit->selectAll();
+    QTest::keyClicks(internalEdit, QStringLiteral("ManualInternal"));
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Manual Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("ManualInternal"));
+
+    setTextOf(window, "cartEdit", QStringLiteral("carts/other.p8"));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && previewCenterColor(window) == QColor(200, 200, 20); }));
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Manual Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("ManualInternal"));
+    QVERIFY(logOf(window).isEmpty() == false);
+    QVERIFY(!logOf(window).contains(QStringLiteral("Cartridge metadata unavailable")));
+}
+
+void TestUi::browseDifferentCartResetsAndRefills()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/first.p8"),
+                              QStringLiteral("First Game"), QStringLiteral("First Dev"), true));
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/second.p8"),
+                              QStringLiteral("Second Game"), QStringLiteral("Second Dev"), false));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString greenPath = QDir(repoRoot).filePath(QStringLiteral("assets/green.png"));
+    QVERIFY(makeIconPngColor(greenPath, QColor(40, 200, 80)));
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/first.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("First Game"); }));
+    QCOMPARE(previewCenterColor(window), QColor(220, 40, 60));
+
+    window.setOpenFilePrompt([&](const QString&, const QString&, const QString&) {
+        return greenPath;
+    });
+    QVERIFY(clickButton(window, "iconChangeButton"));
+    QCOMPARE(previewCenterColor(window), QColor(40, 200, 80));
+    auto* resetButton = window.findChild<QPushButton*>(QStringLiteral("iconResetButton"));
+    QVERIFY(resetButton && resetButton->isEnabled());
+
+    auto* titleEdit = window.findChild<QLineEdit*>(QStringLiteral("titleEdit"));
+    auto* publisherEdit = window.findChild<QLineEdit*>(QStringLiteral("publisherEdit"));
+    QVERIFY(titleEdit && publisherEdit);
+    titleEdit->setFocus();
+    titleEdit->selectAll();
+    QTest::keyClicks(titleEdit, QStringLiteral("Old Manual Title"));
+    publisherEdit->setFocus();
+    publisherEdit->selectAll();
+    QTest::keyClicks(publisherEdit, QStringLiteral("Old Manual Dev"));
+
+    const QString secondPath = QDir(repoRoot).filePath(QStringLiteral("carts/second.p8"));
+    window.setOpenFilePrompt([&](const QString&, const QString&, const QString&) {
+        return secondPath;
+    });
+    QVERIFY(clickButton(window, "browseCartButton"));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("Second Game"); }));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Second Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("SecondGame"));
+    auto* preview = window.findChild<QLabel*>(QStringLiteral("iconPreview"));
+    QVERIFY(preview != nullptr);
+    QVERIFY(preview->pixmap().isNull());
+    QCOMPARE(window.findChild<QLabel*>(QStringLiteral("iconStatus"))->text(), QStringLiteral("From gameplay"));
+    QVERIFY(preview->pixmap().isNull());
+    QVERIFY(!resetButton->isEnabled());
+
+    titleEdit->setFocus();
+    titleEdit->selectAll();
+    QTest::keyClicks(titleEdit, QStringLiteral("Same Cart Manual"));
+    publisherEdit->setFocus();
+    publisherEdit->selectAll();
+    QTest::keyClicks(publisherEdit, QStringLiteral("Same Cart Dev"));
+    QTest::qWait(50);
+
+    // Browsing the same cart again keeps the hand-edited values.
+    QVERIFY(clickButton(window, "browseCartButton"));
+    QTest::qWait(100);
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Same Cart Manual"));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Same Cart Dev"));
+}
+
+void TestUi::staleCartInfoResultsIgnored()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/slow_first.p8"),
+                              QStringLiteral("Slow Game"), QStringLiteral("Slow Dev"), false));
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/fast_second.p8"),
+                              QStringLiteral("Fast Game"), QStringLiteral("Fast Dev"), false));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString infoLog = QDir(temp.path()).filePath(QStringLiteral("cart-info.log"));
+    qputenv("FAKE_CART_INFO_LOG", infoLog.toUtf8());
+    qputenv("FAKE_CART_INFO_SLEEP", QByteArrayLiteral("0.6"));
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/slow_first.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return QFileInfo(infoLog).size() > 0; }));
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Slow First"));
+
+    setTextOf(window, "cartEdit", QStringLiteral("carts/fast_second.p8"));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("Fast Game"); },
+                    4000));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Fast Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("FastGame"));
+
+    // The slower helper would have finished by now; its results must not land.
+    QTest::qWait(900);
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Fast Game"));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Fast Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("FastGame"));
+}
+
+void TestUi::cartInfoFailureFallsBackAndBuilds()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/bad_cart.p8"),
+                              QStringLiteral("Bad Cart"), QStringLiteral("Bad Dev"), true, true));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    const QString mesonLog = QDir(temp.path()).filePath(QStringLiteral("fake-meson.log"));
+    qputenv("FAKE_MESON_LOG", mesonLog.toUtf8());
+    const QString infoLog = QDir(temp.path()).filePath(QStringLiteral("cart-info.log"));
+    qputenv("FAKE_CART_INFO_LOG", infoLog.toUtf8());
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/bad_cart.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    QStringList reportedMessages;
+    window.setMessageReporter([&](const QString& title, const QString& text) {
+        reportedMessages.append(title + QStringLiteral(": ") + text);
+    });
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("Bad Cart"); }));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("P8VC"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("P8VCGame"));
+    auto* preview = window.findChild<QLabel*>(QStringLiteral("iconPreview"));
+    QVERIFY(preview && preview->pixmap().isNull());
+    QVERIFY(preview->pixmap().isNull());
+    QVERIFY(reportedMessages.isEmpty());
+    const QString failureLog = logOf(window);
+    QVERIFY2(failureLog.contains(QStringLiteral("Cartridge metadata unavailable for")), qPrintable(failureLog));
+    QCOMPARE(logLineCount(window, QStringLiteral("Cartridge metadata unavailable")), 1);
+    QVERIFY(failureLog.contains(QStringLiteral("fake cart_info: failed to parse second line")));
+    QVERIFY(!failureLog.contains(QStringLiteral("second line\n")));
+
+    window.setSaveFilePrompt([](const QString&, const QString&, const QString&) {
+        return QString();
+    });
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    const QString mesonText = QString::fromUtf8(readBytes(mesonLog));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_title=Bad Cart")), qPrintable(mesonText));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_publisher=P8VC")), qPrintable(mesonText));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_internal_title=P8VCGame")), qPrintable(mesonText));
+
+    // A repository without the helper also falls back synchronously and builds.
+    QTemporaryDir missingTemp;
+    QVERIFY(missingTemp.isValid());
+    const QString missingRepo = missingTemp.path();
+    QVERIFY(writeMetadataCart(missingRepo, QStringLiteral("carts/demo_game.p8"),
+                              QStringLiteral("Ignored"), QStringLiteral("Ignored"), true));
+    const QString missingMeson = writeFakeMesonScript(missingTemp.path());
+    QVERIFY(!missingMeson.isEmpty());
+    const QString missingLog = QDir(missingTemp.path()).filePath(QStringLiteral("fake-meson.log"));
+    qputenv("FAKE_MESON_LOG", missingLog.toUtf8());
+    BuilderArgs missingArgs;
+    missingArgs.repoRoot = missingRepo;
+    missingArgs.cart = QStringLiteral("carts/demo_game.p8");
+    missingArgs.format = QStringLiteral("cia");
+    missingArgs.buildOptions.standalone = false;
+    missingArgs.buildOptions.mesonProgram = missingMeson;
+    missingArgs.buildOptions.runEnvironmentPreflight = false;
+    MainWindow missingWindow(missingArgs);
+    QStringList missingMessages;
+    missingWindow.setMessageReporter([&](const QString& title, const QString& text) {
+        missingMessages.append(title + QStringLiteral(": ") + text);
+    });
+    missingWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&missingWindow));
+    QCOMPARE(textOf(missingWindow, "titleEdit"), QStringLiteral("Demo Game"));
+    QCOMPARE(textOf(missingWindow, "publisherEdit"), QStringLiteral("P8VC"));
+    QCOMPARE(textOf(missingWindow, "internalTitleEdit"), QStringLiteral("P8VCGame"));
+    QVERIFY(!missingWindow.isCartInfoLoading());
+    QVERIFY(missingMessages.isEmpty());
+    QVERIFY(logOf(missingWindow).contains(QStringLiteral("metadata helper is missing")));
+    QCOMPARE(logLineCount(missingWindow, QStringLiteral("Cartridge metadata unavailable")), 1);
+
+    missingWindow.setSaveFilePrompt([](const QString&, const QString&, const QString&) {
+        return QString();
+    });
+    QSignalSpy missingSpy(missingWindow.controller(), &BuildController::finished);
+    QVERIFY(clickButton(missingWindow, "buildButton"));
+    QVERIFY(waitFor([&]() { return missingSpy.count() >= 1 && !missingWindow.isRunning(); }));
+    const BuildResult missingResult = missingWindow.controller()->lastResult();
+    QVERIFY2(missingResult.success, qPrintable(missingResult.errorSummary));
+    const QString missingMesonText = QString::fromUtf8(readBytes(missingLog));
+    QVERIFY2(missingMesonText.contains(QStringLiteral("-Dgame_title=Demo Game")), qPrintable(missingMesonText));
+    QVERIFY2(missingMesonText.contains(QStringLiteral("-Dgame_internal_title=P8VCGame")), qPrintable(missingMesonText));
+}
+
+void TestUi::buildWaitsForCartInfo()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/slow_start.p8"),
+                              QStringLiteral("Slow Title"), QStringLiteral("Slow Dev"), false));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    const QString mesonLog = QDir(temp.path()).filePath(QStringLiteral("fake-meson.log"));
+    const QString infoLog = QDir(temp.path()).filePath(QStringLiteral("cart-info.log"));
+    qputenv("FAKE_MESON_LOG", mesonLog.toUtf8());
+    qputenv("FAKE_CART_INFO_LOG", infoLog.toUtf8());
+    qputenv("FAKE_CART_INFO_SLEEP", QByteArrayLiteral("1.2"));
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/slow_start.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return QFileInfo(infoLog).size() > 0; }));
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Slow Start"));
+    QVERIFY(window.isCartInfoLoading());
+
+    window.setSaveFilePrompt([](const QString&, const QString&, const QString&) {
+        return QString();
+    });
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(window.isRunning());
+    QVERIFY(window.isCartInfoLoading());
+    QVERIFY(!window.controller()->isRunning());
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("Reading cartridge")));
+
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }, 10000));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    QCOMPARE(finishedSpy.count(), 1);
+    QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Slow Title"));
+    QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Slow Dev"));
+    QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("SlowTitle"));
+    const QString mesonText = QString::fromUtf8(readBytes(mesonLog));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_title=Slow Title")), qPrintable(mesonText));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_publisher=Slow Dev")), qPrintable(mesonText));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_internal_title=SlowTitle")), qPrintable(mesonText));
+}
+
+void TestUi::iconChangeResetAndCustomAssetsSync()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/celeste.p8"),
+                              QStringLiteral("Celeste"),
+                              QStringLiteral("matt thorson + noel berry"), true));
+    QVERIFY(writeMetadataCart(repoRoot, QStringLiteral("carts/other.p8"),
+                              QStringLiteral("Other Game"), QStringLiteral("Other Dev"), true));
+    QVERIFY(writeFakeCartInfoScript(repoRoot));
+    const QString greenPath = QDir(repoRoot).filePath(QStringLiteral("assets/green.png"));
+    const QString redPath = QDir(repoRoot).filePath(QStringLiteral("assets/red.png"));
+    QVERIFY(makeIconPngColor(greenPath, QColor(40, 200, 80)));
+    QVERIFY(makeIconPngColor(redPath, QColor(220, 40, 60)));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    const QString mesonLog = QDir(temp.path()).filePath(QStringLiteral("fake-meson.log"));
+    qputenv("FAKE_MESON_LOG", mesonLog.toUtf8());
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/celeste.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && previewCenterColor(window) == QColor(20, 120, 220); }));
+    auto* resetButton = window.findChild<QPushButton*>(QStringLiteral("iconResetButton"));
+    QVERIFY(resetButton && !resetButton->isEnabled());
+
+    auto runAssetsDialog = [&](const QString& textToEnter, bool accept, QString* seen) {
+        bool handled = false;
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) {
+                return;
+            }
+            auto* edit = dialog->findChild<QLineEdit*>(QStringLiteral("assetIconEdit"));
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            if (!edit || !buttons) {
+                dialog->reject();
+                return;
+            }
+            if (seen) {
+                *seen = edit->text();
+            }
+            if (!textToEnter.isNull()) {
+                edit->setText(textToEnter);
+            }
+            if (accept) {
+                buttons->button(QDialogButtonBox::Ok)->click();
+            } else {
+                buttons->button(QDialogButtonBox::Cancel)->click();
+            }
+            handled = true;
+        });
+        QVERIFY(clickButton(window, "customAssetsButton"));
+        QVERIFY(waitFor([&]() { return handled; }, 2000));
+    };
+
+    QString dialogText;
+    runAssetsDialog(QString(), false, &dialogText);
+    QVERIFY(dialogText.isEmpty());
+
+    window.setOpenFilePrompt([&](const QString&, const QString&, const QString&) {
+        return greenPath;
+    });
+    QVERIFY(clickButton(window, "iconChangeButton"));
+    QCOMPARE(previewCenterColor(window), QColor(40, 200, 80));
+    QVERIFY(resetButton->isEnabled());
+    runAssetsDialog(QString(), false, &dialogText);
+    QCOMPARE(dialogText, greenPath);
+
+    runAssetsDialog(redPath, true, &dialogText);
+    QCOMPARE(dialogText, greenPath);
+    QCOMPARE(previewCenterColor(window), QColor(220, 40, 60));
+    QVERIFY(resetButton->isEnabled());
+
+    // Typing another cart path must not replace a custom icon with its cart icon.
+    setTextOf(window, "cartEdit", QStringLiteral("carts/other.p8"));
+    QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
+                                   && textOf(window, "titleEdit") == QLatin1String("Other Game"); }));
+    QCOMPARE(previewCenterColor(window), QColor(220, 40, 60));
+    QVERIFY(resetButton->isEnabled());
+
+    QVERIFY(clickButton(window, "iconResetButton"));
+    QVERIFY(!resetButton->isEnabled());
+    QCOMPARE(previewCenterColor(window), QColor(200, 200, 20));
+    runAssetsDialog(QString(), false, &dialogText);
+    QVERIFY(dialogText.isEmpty());
+
+    // A cart-provided icon is passed as an empty custom icon to the build.
+    window.setSaveFilePrompt([](const QString&, const QString&, const QString&) {
+        return QString();
+    });
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    const QString mesonText = QString::fromUtf8(readBytes(mesonLog));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_icon=")), qPrintable(mesonText));
+    QVERIFY(!mesonText.contains(greenPath));
+    QVERIFY(!mesonText.contains(redPath));
+    QVERIFY2(mesonText.contains(QStringLiteral("-Dgame_title=Other Game")), qPrintable(mesonText));
 }
 
 int main(int argc, char** argv)

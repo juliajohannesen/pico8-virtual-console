@@ -7,19 +7,27 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonParseError>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPlainTextEdit>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSaveFile>
@@ -30,10 +38,13 @@
 #include <QStyle>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <cstdio>
+#include <functional>
+#include <memory>
 
 #if defined(Q_OS_UNIX)
 #include <sys/stat.h>
@@ -89,6 +100,11 @@ struct PathRow {
     QPushButton* button = nullptr;
 };
 
+using OpenFilePicker = std::function<QString(const QString& title,
+                                                 const QString& start,
+                                                 const QString& filter)>;
+using ChosenCallback = std::function<void(const QString&)>;
+
 PathRow addPathRow(QGridLayout* grid,
                    const QString& caption,
                    const QString& value,
@@ -96,7 +112,9 @@ PathRow addPathRow(QGridLayout* grid,
                    QWidget* parent,
                    const QString& repoRoot,
                    const QString& editName,
-                   const QString& buttonName)
+                   const QString& buttonName,
+                   const OpenFilePicker& picker = {},
+                   const ChosenCallback& onChosen = {})
 {
     const int row = grid->rowCount();
     auto* label = new QLabel(caption + QLatin1Char(':'), parent);
@@ -108,15 +126,22 @@ PathRow addPathRow(QGridLayout* grid,
     button->setAccessibleName(QStringLiteral("Browse for ") + captionWithoutMnemonic(caption));
 
     QObject::connect(button, &QPushButton::clicked, parent,
-                     [edit, parent, repoRoot, caption, fileFilter]() {
+                     [edit, parent, repoRoot, caption, fileFilter, picker, onChosen]() {
         const QString start = resolveRepoPath(repoRoot, edit->text());
         QString chosen;
         if (!fileFilter.isEmpty()) {
-            chosen = QFileDialog::getOpenFileName(parent, captionWithoutMnemonic(caption), start, fileFilter);
+            if (picker) {
+                chosen = picker(captionWithoutMnemonic(caption), start, fileFilter);
+            } else {
+                chosen = QFileDialog::getOpenFileName(parent, captionWithoutMnemonic(caption), start, fileFilter);
+            }
         } else {
             chosen = QFileDialog::getExistingDirectory(parent, QStringLiteral("Select folder"), start);
         }
         if (!chosen.isEmpty()) {
+            if (onChosen) {
+                onChosen(chosen);
+            }
             edit->setText(chosen);
         }
     });
@@ -187,6 +212,30 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
     m_timer->setInterval(500);
     connect(m_timer, &QTimer::timeout, this, &MainWindow::updateElapsed);
 
+    m_iconTempDir = std::make_unique<QTemporaryDir>(
+        QDir(QDir::tempPath()).filePath(QStringLiteral("p8vc-icons-XXXXXX")));
+
+    m_cartInfoDebounce = new QTimer(this);
+    m_cartInfoDebounce->setSingleShot(true);
+    connect(m_cartInfoDebounce, &QTimer::timeout, this, [this]() {
+        if (!m_cartInfoPendingPath.isEmpty()) {
+            startCartInfoProcess(m_cartInfoPendingPath);
+        }
+    });
+
+    m_cartInfoBuildTimer = new QTimer(this);
+    m_cartInfoBuildTimer->setSingleShot(true);
+    connect(m_cartInfoBuildTimer, &QTimer::timeout, this, [this]() {
+        if (!m_buildPendingCartInfo) {
+            return;
+        }
+        m_cartInfoDebounce->stop();
+        const QString path = m_cartInfoPendingPath.isEmpty() ? resolvePath(m_cartEdit->text())
+                                                             : m_cartInfoPendingPath;
+        cancelCartInfoProcess();
+        applyCartInfoFallback(path, QStringLiteral("timed out reading cartridge metadata"), true);
+    });
+
     writeLog(QStringLiteral("Project: %1").arg(m_repoRoot));
     if (m_controller->options().standalone) {
         writeLog(QStringLiteral("Build engine: standalone (prebuilt runtime; no Meson or Toolbx required)"));
@@ -202,9 +251,34 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
 
     setRunning(false);
     m_cartEdit->setFocus();
+
+    scheduleCartInfo(m_cartEdit->text(), 0);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    ++m_cartInfoGeneration;
+    if (m_cartInfoDebounce) {
+        m_cartInfoDebounce->stop();
+    }
+    if (m_cartInfoBuildTimer) {
+        m_cartInfoBuildTimer->stop();
+    }
+    if (m_cartInfoProcess) {
+        QProcess* process = m_cartInfoProcess;
+        m_cartInfoProcess = nullptr;
+        process->disconnect(this);
+        if (process->state() != QProcess::NotRunning) {
+            process->kill();
+            process->waitForFinished(1000);
+        }
+        delete process;
+    }
+    if (!m_cartInfoActiveIconPath.isEmpty()) {
+        QFile::remove(m_cartInfoActiveIconPath);
+        m_cartInfoActiveIconPath.clear();
+    }
+}
 
 void MainWindow::setupUi(const BuilderArgs& args)
 {
@@ -215,10 +289,43 @@ void MainWindow::setupUi(const BuilderArgs& args)
     m_filesGroup = new QGroupBox(QStringLiteral("Files"), central);
     m_filesGroup->setObjectName(QStringLiteral("filesGroup"));
     auto* paths = new QGridLayout(m_filesGroup);
-    const PathRow cartRow = addPathRow(paths, QStringLiteral("&Cartridge"), args.cart,
-                                       QStringLiteral("PICO-8 cartridges (*.p8 *.p8.png *.png)"), this,
-                                       m_repoRoot, QStringLiteral("cartEdit"),
-                                       QStringLiteral("browseCartButton"));
+    const PathRow cartRow = addPathRow(
+        paths, QStringLiteral("&Cartridge"), args.cart,
+        QStringLiteral("PICO-8 cartridges (*.p8 *.p8.png *.png)"), this,
+        m_repoRoot, QStringLiteral("cartEdit"), QStringLiteral("browseCartButton"),
+        [this](const QString& title, const QString& start, const QString& filter) {
+            return promptOpenFile(title, start, filter);
+        },
+        [this](const QString& chosen) {
+            const QString oldPath = QDir::cleanPath(resolvePath(m_cartEdit->text()));
+            const QString newPath = QDir::cleanPath(resolvePath(chosen));
+            bool same = oldPath == newPath;
+#if defined(Q_OS_WIN)
+            if (!same) {
+                same = oldPath.compare(newPath, Qt::CaseInsensitive) == 0;
+            }
+#endif
+            if (same) {
+                m_immediateCartInfo = false;
+                return;
+            }
+            // Picking a different cartridge with Browse starts a new game:
+            // old hand-edited values belong to the previous cart, so reset the
+            // manual-edit flags and icon, then let autofill refill everything.
+            // Typing in the path box deliberately leaves these flags alone.
+            m_titleManuallyEdited = false;
+            m_developerManuallyEdited = false;
+            m_internalManuallyEdited = false;
+            m_customIcon.clear();
+            m_cartIcon = QImage();
+            m_applyingFields = true;
+            m_titleEdit->setText(suggestedTitle(chosen));
+            m_publisherEdit->setText(QStringLiteral("P8VC"));
+            m_internalEdit->setText(QStringLiteral("P8VCGame"));
+            m_applyingFields = false;
+            updateIconPreview();
+            m_immediateCartInfo = true;
+        });
     m_cartEdit = cartRow.edit;
     layout->addWidget(m_filesGroup);
 
@@ -234,8 +341,34 @@ void MainWindow::setupUi(const BuilderArgs& args)
     m_internalEdit = new QLineEdit(QStringLiteral("P8VCGame"), m_gameGroup);
     m_internalEdit->setObjectName(QStringLiteral("internalTitleEdit"));
     info->addRow(QStringLiteral("&Title:"), m_titleEdit);
-    info->addRow(QStringLiteral("&Publisher:"), m_publisherEdit);
+    info->addRow(QStringLiteral("&Developer:"), m_publisherEdit);
     info->addRow(QStringLiteral("&Internal title:"), m_internalEdit);
+
+    auto* iconRow = new QWidget(m_gameGroup);
+    auto* iconLayout = new QHBoxLayout(iconRow);
+    iconLayout->setContentsMargins(0, 0, 0, 0);
+    iconLayout->setSpacing(6);
+    m_iconPreview = new QLabel(iconRow);
+    m_iconPreview->setObjectName(QStringLiteral("iconPreview"));
+    m_iconPreview->setAlignment(Qt::AlignCenter);
+    m_iconPreview->setFrameStyle(QFrame::Panel | QFrame::Sunken);
+    // Leave room for the frame so the whole 48x48 icon stays visible.
+    m_iconPreview->setFixedSize(48 + 2 * m_iconPreview->frameWidth(), 48 + 2 * m_iconPreview->frameWidth());
+    m_iconStatus = new QLabel(iconRow);
+    m_iconStatus->setObjectName(QStringLiteral("iconStatus"));
+    // Reserve the width so the groups do not shift between cartridges.
+    m_iconStatus->setMinimumWidth(m_iconStatus->fontMetrics().horizontalAdvance(QStringLiteral("From gameplay")));
+    m_iconChangeButton = new QPushButton(QStringLiteral("Change..."), iconRow);
+    m_iconChangeButton->setObjectName(QStringLiteral("iconChangeButton"));
+    m_iconResetButton = new QPushButton(QStringLiteral("Reset"), iconRow);
+    m_iconResetButton->setObjectName(QStringLiteral("iconResetButton"));
+    m_iconResetButton->setEnabled(false);
+    iconLayout->addWidget(m_iconPreview);
+    iconLayout->addWidget(m_iconChangeButton);
+    iconLayout->addWidget(m_iconResetButton);
+    iconLayout->addWidget(m_iconStatus);
+    iconLayout->addStretch();
+    info->addRow(QStringLiteral("&Icon:"), iconRow);
     groups->addWidget(m_gameGroup, 6);
 
     m_packageGroup = new QGroupBox(QStringLiteral("Package"), central);
@@ -305,17 +438,36 @@ void MainWindow::setupUi(const BuilderArgs& args)
     setupMenus(cartRow.button);
 
     connect(m_customAssetsButton, &QPushButton::clicked, this, &MainWindow::editAssets);
+    connect(m_iconChangeButton, &QPushButton::clicked, this, &MainWindow::changeIcon);
+    connect(m_iconResetButton, &QPushButton::clicked, this, &MainWindow::resetIcon);
     connect(m_saveAsButton, &QPushButton::clicked, this, &MainWindow::saveAs);
     connect(m_buildButton, &QPushButton::clicked, this, &MainWindow::startBuild);
     connect(m_cancelButton, &QPushButton::clicked, this, &MainWindow::cancelBuild);
 
     connect(m_cartEdit, &QLineEdit::textChanged, this, [this](const QString& text) {
         if (!m_titleManuallyEdited) {
+            m_applyingFields = true;
             m_titleEdit->setText(suggestedTitle(text));
+            m_applyingFields = false;
+        }
+        const bool immediate = m_immediateCartInfo;
+        m_immediateCartInfo = false;
+        scheduleCartInfo(text, immediate ? 0 : 250);
+    });
+    connect(m_titleEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (!m_applyingFields) {
+            m_titleManuallyEdited = true;
         }
     });
-    connect(m_titleEdit, &QLineEdit::textEdited, this, [this](const QString&) {
-        m_titleManuallyEdited = true;
+    connect(m_publisherEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (!m_applyingFields) {
+            m_developerManuallyEdited = true;
+        }
+    });
+    connect(m_internalEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (!m_applyingFields) {
+            m_internalManuallyEdited = true;
+        }
     });
 }
 
@@ -401,6 +553,7 @@ void MainWindow::setRunning(bool running)
     m_cancelButton->setEnabled(running);
     m_cancelAction->setEnabled(running);
     updateSaveActions();
+    updateIconButtons();
 }
 
 void MainWindow::handleRunningChanged(bool running)
@@ -442,6 +595,48 @@ void MainWindow::setReplacePrompt(ReplacePrompt prompt)
 void MainWindow::setMessageReporter(MessageReporter reporter)
 {
     m_messageReporter = std::move(reporter);
+}
+
+void MainWindow::setOpenFilePrompt(OpenFilePrompt prompt)
+{
+    m_openFilePrompt = std::move(prompt);
+}
+
+QString MainWindow::promptOpenFile(const QString& title,
+                                   const QString& suggestedPath,
+                                   const QString& filter)
+{
+    if (m_openFilePrompt) {
+        return m_openFilePrompt(title, suggestedPath, filter);
+    }
+    return QFileDialog::getOpenFileName(this, title, suggestedPath, filter);
+}
+
+bool MainWindow::waitForCartInfo(int timeoutMs)
+{
+    if (!m_cartInfoLoading && (!m_cartInfoDebounce || !m_cartInfoDebounce->isActive())) {
+        QCoreApplication::processEvents();
+        return true;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    while (m_cartInfoLoading && timer.elapsed() < timeoutMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (!m_cartInfoLoading) {
+            break;
+        }
+        QThread::msleep(5);
+    }
+    if (m_cartInfoLoading) {
+        if (m_cartInfoDebounce) {
+            m_cartInfoDebounce->stop();
+        }
+        cancelCartInfoProcess();
+        applyCartInfoFallback(resolvePath(m_cartEdit->text()),
+                              QStringLiteral("timed out reading cartridge metadata"), true);
+    }
+    QCoreApplication::processEvents();
+    return !m_cartInfoLoading;
 }
 
 QString MainWindow::promptSaveFile(const QString& title,
@@ -608,10 +803,337 @@ void MainWindow::editAssets()
     layout->addWidget(buttons);
 
     if (dialog.exec() == QDialog::Accepted) {
-        m_customIcon = iconRow.edit->text().trimmed();
+        const QString newIcon = iconRow.edit->text().trimmed();
+        m_customIcon = newIcon;
         m_menuIconsDir = menuIconsRow.edit->text().trimmed();
         m_menuAudioDir = menuAudioRow.edit->text().trimmed();
         m_vcCandidate = banner->isChecked();
+        updateIconPreview();
+    }
+}
+
+void MainWindow::changeIcon()
+{
+    if (m_running) {
+        return;
+    }
+    const QString start = m_customIcon.trimmed().isEmpty()
+        ? resolvePath(m_cartEdit->text())
+        : resolvePath(m_customIcon);
+    const QString chosen = promptOpenFile(QStringLiteral("Choose custom icon"), start,
+                                          QStringLiteral("PNG images (*.png)"));
+    if (chosen.trimmed().isEmpty()) {
+        return;
+    }
+    m_customIcon = chosen.trimmed();
+    updateIconPreview();
+}
+
+void MainWindow::resetIcon()
+{
+    if (m_running || m_customIcon.trimmed().isEmpty()) {
+        return;
+    }
+    m_customIcon.clear();
+    updateIconPreview();
+}
+
+void MainWindow::updateIconButtons()
+{
+    if (m_iconResetButton) {
+        m_iconResetButton->setEnabled(!m_running && !m_customIcon.trimmed().isEmpty());
+    }
+    if (m_iconChangeButton) {
+        m_iconChangeButton->setEnabled(!m_running);
+    }
+}
+
+void MainWindow::updateIconPreview()
+{
+    QImage image = m_cartIcon;
+    QString status;
+    if (!m_customIcon.trimmed().isEmpty()) {
+        image = QImage(resolvePath(m_customIcon));
+        if (image.isNull()) {
+            status = QStringLiteral("Invalid image");
+        } else {
+            image = image.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+    } else if (image.isNull()) {
+        // Carts without a label get their icon from a screen captured at build time.
+        status = QStringLiteral("From gameplay");
+    }
+    m_iconPreview->setPixmap(QPixmap::fromImage(image));
+    m_iconStatus->setText(status);
+    updateIconButtons();
+}
+
+QString MainWindow::resolveCartInfoScript() const
+{
+    const QString driver = standaloneDriverPath(m_controller->options(), m_repoRoot);
+    return QFileInfo(driver).absoluteDir().filePath(QStringLiteral("cart_info.py"));
+}
+
+void MainWindow::scheduleCartInfo(const QString& cartText, int delayMs)
+{
+    cancelCartInfoProcess();
+    if (m_cartInfoDebounce) {
+        m_cartInfoDebounce->stop();
+    }
+    m_cartInfoPendingPath.clear();
+
+    const QString path = resolvePath(cartText);
+    if (cartText.trimmed().isEmpty() || !QFileInfo(path).isFile()) {
+        m_cartInfoLoading = false;
+        if (m_cartInfoDisplayedPath != path) {
+            m_cartIcon = QImage();
+            m_cartInfoDisplayedPath.clear();
+            updateIconPreview();
+        } else {
+            updateIconButtons();
+        }
+        return;
+    }
+
+    if (m_cartInfoDisplayedPath != path) {
+        m_cartIcon = QImage();
+        updateIconPreview();
+    }
+    m_cartInfoPendingPath = path;
+    m_cartInfoLoading = true;
+    if (delayMs <= 0) {
+        startCartInfoProcess(path);
+    } else if (m_cartInfoDebounce) {
+        m_cartInfoDebounce->start(delayMs);
+    }
+}
+
+void MainWindow::clearTempIconFile(const QString& path)
+{
+    if (!path.isEmpty()) {
+        QFile::remove(path);
+    }
+}
+
+void MainWindow::cancelCartInfoProcess()
+{
+    ++m_cartInfoGeneration;
+    const QString oldIconPath = m_cartInfoActiveIconPath;
+    m_cartInfoActiveIconPath.clear();
+    if (m_cartInfoProcess) {
+        QProcess* process = m_cartInfoProcess;
+        m_cartInfoProcess = nullptr;
+        process->disconnect(this);
+        auto cleanedUp = std::make_shared<bool>(false);
+        auto cleanup = [process, oldIconPath, cleanedUp]() {
+            if (*cleanedUp) {
+                return;
+            }
+            *cleanedUp = true;
+            if (!oldIconPath.isEmpty()) {
+                QFile::remove(oldIconPath);
+            }
+            process->deleteLater();
+        };
+        if (process->state() == QProcess::NotRunning) {
+            cleanup();
+        } else {
+            connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                    process, [cleanup](int, QProcess::ExitStatus) { cleanup(); });
+            connect(process, &QProcess::errorOccurred, process,
+                    [cleanup](QProcess::ProcessError) { cleanup(); });
+            process->kill();
+        }
+    }
+    if (!oldIconPath.isEmpty()) {
+        QFile::remove(oldIconPath);
+    }
+}
+
+void MainWindow::startCartInfoProcess(const QString& cartPath)
+{
+    if (m_cartInfoProcess) {
+        cancelCartInfoProcess();
+    }
+    const quint64 generation = ++m_cartInfoGeneration;
+    const QString script = resolveCartInfoScript();
+    if (!QFileInfo(script).isFile()) {
+        m_cartInfoActiveIconPath.clear();
+        applyCartInfoFallback(cartPath,
+                              QStringLiteral("metadata helper is missing: %1")
+                                  .arg(QDir::toNativeSeparators(script)),
+                              true);
+        return;
+    }
+    if (!m_iconTempDir || !m_iconTempDir->isValid()) {
+        m_iconTempDir = std::make_unique<QTemporaryDir>(
+            QDir(QDir::tempPath()).filePath(QStringLiteral("p8vc-icons-XXXXXX")));
+    }
+    if (!m_iconTempDir->isValid()) {
+        applyCartInfoFallback(cartPath, QStringLiteral("could not create a temporary icon folder"), true);
+        return;
+    }
+    const QString iconPath = QDir(m_iconTempDir->path())
+        .filePath(QStringLiteral("cart-icon-%1.png").arg(generation));
+    const QString python = standalonePythonProgram(m_controller->options(), m_repoRoot);
+    QStringList arguments = standalonePythonInvocation(script);
+    arguments << QStringLiteral("--cart") << cartPath << QStringLiteral("--icon-out") << iconPath;
+
+    auto* process = new QProcess(this);
+    m_cartInfoProcess = process;
+    m_cartInfoActiveIconPath = iconPath;
+    process->setWorkingDirectory(m_repoRoot);
+    process->setProcessEnvironment(QProcessEnvironment::systemEnvironment());
+    process->setProgram(python);
+    process->setArguments(arguments);
+    process->setProcessChannelMode(QProcess::SeparateChannels);
+
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, process, generation, cartPath, iconPath](int exitCode, QProcess::ExitStatus status) {
+        if (process != m_cartInfoProcess || generation != m_cartInfoGeneration) {
+            clearTempIconFile(iconPath);
+            process->deleteLater();
+            return;
+        }
+        m_cartInfoProcess = nullptr;
+        if (m_cartInfoActiveIconPath == iconPath) {
+            m_cartInfoActiveIconPath.clear();
+        }
+        const QByteArray out = process->readAllStandardOutput();
+        const QByteArray err = process->readAllStandardError();
+        process->deleteLater();
+        if (status != QProcess::NormalExit || exitCode != 0) {
+            QString reason = QString::fromUtf8(err).trimmed();
+            if (reason.isEmpty()) {
+                reason = QString::fromUtf8(out).trimmed();
+            }
+            if (reason.isEmpty()) {
+                reason = QStringLiteral("helper exited with status %1").arg(exitCode);
+            }
+            applyCartInfoFallback(cartPath, reason, true, iconPath);
+            return;
+        }
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(out, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            applyCartInfoFallback(cartPath, QStringLiteral("invalid metadata output"), true, iconPath);
+            return;
+        }
+        applyCartInfoSuccess(cartPath, document.object(), iconPath);
+    });
+    connect(process, &QProcess::errorOccurred, this,
+            [this, process, generation, cartPath, iconPath](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+        if (process != m_cartInfoProcess || generation != m_cartInfoGeneration) {
+            clearTempIconFile(iconPath);
+            process->deleteLater();
+            return;
+        }
+        m_cartInfoProcess = nullptr;
+        if (m_cartInfoActiveIconPath == iconPath) {
+            m_cartInfoActiveIconPath.clear();
+        }
+        const QString reason = QStringLiteral("could not start %1: %2")
+                                   .arg(process->program(), process->errorString());
+        process->disconnect(this);
+        process->deleteLater();
+        applyCartInfoFallback(cartPath, reason, true, iconPath);
+    });
+    process->start();
+}
+
+void MainWindow::applyCartInfoSuccess(const QString& cartPath,
+                                      const QJsonObject& info,
+                                      const QString& iconPath)
+{
+    const QJsonValue titleValue = info.value(QStringLiteral("title"));
+    const QJsonValue developerValue = info.value(QStringLiteral("developer"));
+    const QJsonValue internalValue = info.value(QStringLiteral("internal_title"));
+    const QJsonValue iconValue = info.value(QStringLiteral("icon"));
+    const QJsonValue sourceValue = info.value(QStringLiteral("icon_source"));
+    if (!titleValue.isString() || !developerValue.isString() || !internalValue.isString()
+        || !iconValue.isBool() || !sourceValue.isString()) {
+        applyCartInfoFallback(cartPath, QStringLiteral("invalid metadata fields"), true, iconPath);
+        return;
+    }
+
+    QImage iconImage;
+    if (iconValue.toBool()) {
+        if (iconPath.isEmpty() || !QFileInfo(iconPath).isFile() || !iconImage.load(iconPath)
+            || iconImage.isNull()) {
+            clearTempIconFile(iconPath);
+            applyCartInfoFallback(cartPath, QStringLiteral("icon preview was not produced"), true);
+            return;
+        }
+    }
+    clearTempIconFile(iconPath);
+
+    const QString title = titleValue.toString().trimmed();
+    const QString developer = developerValue.toString().trimmed();
+    const QString internalTitle = internalValue.toString().trimmed();
+    m_applyingFields = true;
+    if (!m_titleManuallyEdited) {
+        m_titleEdit->setText(title.isEmpty() ? suggestedTitle(cartPath) : title);
+    }
+    if (!m_developerManuallyEdited) {
+        m_publisherEdit->setText(developer.isEmpty() ? QStringLiteral("P8VC") : developer);
+    }
+    if (!m_internalManuallyEdited) {
+        m_internalEdit->setText(internalTitle.isEmpty() ? QStringLiteral("P8VCGame") : internalTitle);
+    }
+    m_applyingFields = false;
+    m_cartIcon = iconImage;
+    m_cartInfoDisplayedPath = cartPath;
+    updateIconPreview();
+    settleCartInfo();
+}
+
+void MainWindow::applyCartInfoFallback(const QString& cartPath,
+                                       const QString& reason,
+                                       bool logFailure,
+                                       const QString& iconPath)
+{
+    clearTempIconFile(iconPath);
+    if (logFailure) {
+        QString cleanReason = reason.simplified();
+        if (cleanReason.isEmpty()) {
+            cleanReason = QStringLiteral("helper failed");
+        }
+        if (cleanReason.size() > 240) {
+            cleanReason = cleanReason.left(240) + QStringLiteral("...");
+        }
+        writeLog(QStringLiteral("Cartridge metadata unavailable for %1: %2")
+                     .arg(QDir::toNativeSeparators(cartPath), cleanReason));
+    }
+    m_applyingFields = true;
+    if (!m_titleManuallyEdited) {
+        m_titleEdit->setText(suggestedTitle(cartPath));
+    }
+    if (!m_developerManuallyEdited) {
+        m_publisherEdit->setText(QStringLiteral("P8VC"));
+    }
+    if (!m_internalManuallyEdited) {
+        m_internalEdit->setText(QStringLiteral("P8VCGame"));
+    }
+    m_applyingFields = false;
+    m_cartIcon = QImage();
+    m_cartInfoDisplayedPath = cartPath;
+    updateIconPreview();
+    settleCartInfo();
+}
+
+void MainWindow::settleCartInfo()
+{
+    m_cartInfoLoading = false;
+    m_cartInfoPendingPath.clear();
+    if (m_buildPendingCartInfo) {
+        m_buildPendingCartInfo = false;
+        if (m_cartInfoBuildTimer) {
+            m_cartInfoBuildTimer->stop();
+        }
+        continueStartBuild();
     }
 }
 
@@ -709,6 +1231,31 @@ void MainWindow::startBuild()
     updateElapsed();
     setRunning(true);
 
+    if (m_cartInfoDebounce && m_cartInfoDebounce->isActive()) {
+        m_cartInfoDebounce->stop();
+        if (!m_cartInfoPendingPath.isEmpty() && QFileInfo(m_cartInfoPendingPath).isFile()) {
+            startCartInfoProcess(m_cartInfoPendingPath);
+        } else {
+            m_cartInfoLoading = false;
+            m_cartInfoPendingPath.clear();
+        }
+    }
+    if (m_cartInfoLoading) {
+        m_buildPendingCartInfo = true;
+        if (m_cartInfoBuildTimer) {
+            m_cartInfoBuildTimer->start(10000);
+        }
+        statusBar()->showMessage(QStringLiteral("Reading cartridge..."));
+        return;
+    }
+    continueStartBuild();
+}
+
+void MainWindow::continueStartBuild()
+{
+    if (!m_running || m_controller->isRunning()) {
+        return;
+    }
     if (usesTemporaryBuildDir()) {
         m_tempDir = std::make_unique<QTemporaryDir>(
             QDir(QDir::tempPath()).filePath(QStringLiteral("p8vc-builder-XXXXXX")));
@@ -741,6 +1288,20 @@ void MainWindow::startBuild()
 
 void MainWindow::cancelBuild()
 {
+    if (m_buildPendingCartInfo) {
+        m_buildPendingCartInfo = false;
+        if (m_cartInfoBuildTimer) {
+            m_cartInfoBuildTimer->stop();
+        }
+        if (m_cartInfoDebounce) {
+            m_cartInfoDebounce->stop();
+        }
+        cancelCartInfoProcess();
+        m_cartInfoLoading = false;
+        m_cartInfoPendingPath.clear();
+        finishLocal(QStringLiteral("Build canceled."), 2);
+        return;
+    }
     if (!m_running && !m_controller->isRunning()) {
         return;
     }

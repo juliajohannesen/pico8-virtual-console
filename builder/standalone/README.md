@@ -6,7 +6,10 @@ and invokes the bundled host packaging tools directly. It does **not** invoke
 Meson, Ninja, Toolbx, CMake, devkitARM, a shell, or a network downloader.
 
 The Qt controller runs this driver with Python and keeps the existing process
-cancellation, artifact validation, export, and overwrite behavior. The output
+cancellation, artifact validation, export, and overwrite behavior. It also runs
+`cart_info.py` beside this driver to probe a selected cartridge's title,
+byline and HOME icon preview. `cart_info.py` only reads the cartridge (it never
+executes its Lua) and writes nothing except the optional `--icon-out` PNG. The output
 names remain `p8vc-game.cia`, `p8vc-runtime.cia`, and their `.3dsx` equivalents
 in the working directory. Interactive Qt builds run in a private temporary
 directory and prompt for where to save each package; `--build` with an explicit
@@ -47,6 +50,7 @@ resources/
     icons/                     # Default LA4 BCLIM menu icons (resume, reset, save)
   builder/
     standalone/build.py
+    standalone/cart_info.py
     runtime/
       arm/p8vc.elf
       arm/p8vc-icon.png

@@ -187,6 +187,8 @@ test('backend-metadata', python,
      args: ['-B', files('tests/backend_metadata.py')])
 test('standalone-build', python,
      args: ['-B', files('tests/standalone_build.py')], timeout: 120)
+test('cart-info', python,
+     args: ['-B', files('tests/cart_info.py')])
 
 lua = find_program('lua5.1', 'luajit', required: false)
 reference_carts = {}

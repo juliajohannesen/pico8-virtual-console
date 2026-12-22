@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QImage>
+#include <QJsonObject>
 #include <QMainWindow>
 
 #include <functional>
@@ -16,6 +18,7 @@ class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QProcess;
 class QProgressBar;
 class QPushButton;
 class QTemporaryDir;
@@ -44,15 +47,21 @@ public:
                                                  const QString& fileFilter)>;
     using ReplacePrompt = std::function<bool(const QString& path)>;
     using MessageReporter = std::function<void(const QString& title, const QString& text)>;
+    using OpenFilePrompt = std::function<QString(const QString& title,
+                                                const QString& suggestedPath,
+                                                const QString& fileFilter)>;
 
     explicit MainWindow(const BuilderArgs& args, QWidget* parent = nullptr);
     ~MainWindow() override;
 
     BuildController* controller() const { return m_controller; }
     bool isRunning() const { return m_running; }
+    bool isCartInfoLoading() const { return m_cartInfoLoading; }
     void setSaveFilePrompt(SaveFilePrompt prompt);
     void setReplacePrompt(ReplacePrompt prompt);
     void setMessageReporter(MessageReporter reporter);
+    void setOpenFilePrompt(OpenFilePrompt prompt);
+    bool waitForCartInfo(int timeoutMs = 10000);
 
 public slots:
     void startBuild();
@@ -60,6 +69,8 @@ public slots:
 
 private slots:
     void editAssets();
+    void changeIcon();
+    void resetIcon();
     void saveLog();
     void saveAs();
     void handleFinished(const p8vc::BuildResult& result);
@@ -75,6 +86,18 @@ private:
     void writeLog(const QString& line);
     void setRunning(bool running);
     bool buildProfileFromForm(BuildProfile* profile, QString* error) const;
+    void scheduleCartInfo(const QString& cartText, int delayMs);
+    void startCartInfoProcess(const QString& cartPath);
+    void cancelCartInfoProcess();
+    void applyCartInfoSuccess(const QString& cartPath, const QJsonObject& info, const QString& iconPath);
+    void applyCartInfoFallback(const QString& cartPath, const QString& reason, bool logFailure, const QString& iconPath = {});
+    void settleCartInfo();
+    void continueStartBuild();
+    void updateIconPreview();
+    void updateIconButtons();
+    void clearTempIconFile(const QString& path);
+    QString resolveCartInfoScript() const;
+    QString promptOpenFile(const QString& title, const QString& suggestedPath, const QString& filter);
     QString resolvePath(const QString& text) const;
     static QString suggestedTitle(const QString& cartPath);
     void finishLocal(const QString& message, int code);
@@ -99,20 +122,36 @@ private:
     bool m_running = false;
     bool m_closing = false;
     bool m_titleManuallyEdited = false;
+    bool m_developerManuallyEdited = false;
+    bool m_internalManuallyEdited = false;
+    bool m_applyingFields = false;
+    bool m_immediateCartInfo = false;
+    bool m_cartInfoLoading = false;
+    bool m_buildPendingCartInfo = false;
     bool m_vcCandidate = false;
 
     QString m_customIcon;
     QString m_menuIconsDir;
     QString m_menuAudioDir;
+    QImage m_cartIcon;
+    QString m_cartInfoPendingPath;
+    QString m_cartInfoDisplayedPath;
+    QString m_cartInfoActiveIconPath;
+    quint64 m_cartInfoGeneration = 0;
 
     std::unique_ptr<QTemporaryDir> m_tempDir;
+    std::unique_ptr<QTemporaryDir> m_iconTempDir;
     QVector<ExportedArtifact> m_builtArtifacts;
     SaveFilePrompt m_saveFilePrompt;
     ReplacePrompt m_replacePrompt;
     MessageReporter m_messageReporter;
+    OpenFilePrompt m_openFilePrompt;
 
     BuildController* m_controller = nullptr;
     QTimer* m_timer = nullptr;
+    QTimer* m_cartInfoDebounce = nullptr;
+    QTimer* m_cartInfoBuildTimer = nullptr;
+    QProcess* m_cartInfoProcess = nullptr;
     QElapsedTimer m_clock;
 
     QGroupBox* m_filesGroup = nullptr;
@@ -126,6 +165,10 @@ private:
     QLineEdit* m_uniqueEdit = nullptr;
     QCheckBox* m_ciaCheck = nullptr;
     QCheckBox* m_homebrewCheck = nullptr;
+    QLabel* m_iconPreview = nullptr;
+    QLabel* m_iconStatus = nullptr;
+    QPushButton* m_iconChangeButton = nullptr;
+    QPushButton* m_iconResetButton = nullptr;
     QPushButton* m_customAssetsButton = nullptr;
     QPushButton* m_saveAsButton = nullptr;
     QPushButton* m_buildButton = nullptr;
