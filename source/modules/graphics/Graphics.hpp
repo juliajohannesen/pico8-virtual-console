@@ -17,7 +17,7 @@ public:
     int pen() const { return mem.read(0x5f25); }
     void clip(int x, int y, int right, int bottom, bool intersect);
     void cls(int color);
-    void textPixel(int x,int y);
+    void textPixel(int x,int y,int color);
     int get(int x,int y,bool sprite);
     void set(int x,int y,int color,bool sprite);
     void line(int x,int y,int x1,int y1,int color);

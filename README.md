@@ -415,8 +415,11 @@ the same values as in PICO-8. The console has one controller, so `btn` and
 | Rotate left and right | `<<>`, `>><` | `rotl`, `rotr` |
 
 The runtime draws a small original ASCII font directly into screen memory.
-Letter case shares one glyph set. Extended P8SCII and most text controls are
-still unsupported.
+Letter case shares one glyph set. Symbols and kana come from the PICO-8 font,
+which is CC-0. `print` supports the P8SCII control codes: colours, cursor
+movement, sizes, outlines, decoration, delays, inline characters, memory
+writes and sound, as well as custom fonts at `0x5600` and default attributes
+at `0x5f58`.
 
 ## Cartridge memory
 

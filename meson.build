@@ -14,7 +14,7 @@ core = files(
     'source/modules/memory/Memory.hpp', 'source/modules/memory/Memory.cpp',
     'source/modules/memory/wrap_memory.cpp', 'source/modules/graphics/Graphics.hpp',
     'source/modules/graphics/Graphics.cpp', 'source/modules/graphics/wrap_graphics.cpp',
-    'source/modules/text/Text.hpp', 'source/modules/text/wrap_text.cpp',
+    'source/modules/text/Text.hpp', 'source/modules/text/Symbols.hpp', 'source/modules/text/wrap_text.cpp',
     'source/core/Scheduler.hpp', 'source/core/Machine.cpp', 'source/core/Machine.hpp')
 host = executable('native-host', core, 'platform/host/main.cpp',
     include_directories: include_directories('source'),

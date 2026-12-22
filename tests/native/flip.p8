@@ -12,11 +12,20 @@ wait()
 foreach({1,2},wait)
 assert(frames==3 and flr(t()*30+.5)==3)
 -- flip() in a coroutine pauses the cart; yield() still returns to its owner.
+-- Text delays wait two frames, then one after each of two characters. A cart
+-- coroutine that prints is suspended too, without yielding to its owner.
+local now=t()
+assert(print("a\^2b\^d1cd",0,0)==16)
+assert(flr((t()-now)*30+.5)==4 and pget(12,2)==6)
+local slow=cocreate(function() print("\^1x",0,0) return 3 end)
+local ok,v=coresume(slow)
+assert(ok and v==3 and flr((t()-now)*30+.5)==5)
+cls()
 local co=cocreate(function(a)
  for i=1,2 do wait() a=a+yield(a) end
  return "end"
 end)
-local ok,v=coresume(co,5)
+ok,v=coresume(co,5)
 assert(ok and v==5 and frames==4)
 ok,v=coresume(co,2)
 assert(ok and v==7 and frames==5)

@@ -160,11 +160,11 @@ void Graphics::cls(int color) {
     mem.write16(0x5f26,0);
     std::memset(mem.screen(),(mem.read(0x5f00+(color&15))&15)*17,8192);
 }
-void Graphics::textPixel(int x,int y) {
+void Graphics::textPixel(int x,int y,int color) {
     x-=mem.read16(0x5f28); y-=mem.read16(0x5f2a);
     if (inside(x,y) && x>=mem.read(0x5f20) && y>=mem.read(0x5f21) &&
         x<mem.read(0x5f22) && y<mem.read(0x5f23))
-        put(mem.screen(),x,y,mem.read(0x5f00+(pen()&15)));
+        put(mem.screen(),x,y,mem.read(0x5f00+(color&15)));
 }
 int Graphics::get(int x,int y,bool sprite) {
     if (!sprite) { x-=mem.read16(0x5f28); y-=mem.read16(0x5f2a); }
