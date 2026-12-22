@@ -232,7 +232,7 @@ void Display::drawBottom(Menu menu, const char* stats, bool noAudio, Focus focus
         } else label("Load\nRestore Point",187,.55f,115,muted,244);
     } else if (menu==Menu::Play && stats) {
         label(stats,103,.41f,300,white);
-        label("Y: Hide stats     START: Exit",202,.39f,300,blue);
+        label(envIsHomebrew() ? "Y: Hide stats     START: Exit" : "Y: Hide stats",202,.39f,300,blue);
     }
     if ((menu==Menu::Play && !stats) || opacity<1) {
         unsigned alpha=255;

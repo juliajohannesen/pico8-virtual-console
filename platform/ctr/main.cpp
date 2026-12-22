@@ -11,6 +11,11 @@
 namespace {
 double now() { return double(svcGetSystemTick()) / SYSCLOCK_ARM11; }
 
+// START returns to the Homebrew Launcher. An installed title closes from the
+// HOME Menu instead, like any other game.
+bool exitPressed(u32 down) { return envIsHomebrew() && (down&KEY_START); }
+const char* exitHint() { return envIsHomebrew() ? "START: exit" : "HOME: exit"; }
+
 constexpr unsigned buttons(u32 keys) {
     constexpr u32 bits[] = {KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_B,KEY_A};
     unsigned mask = 0;
@@ -81,7 +86,7 @@ void run() {
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown();
-        if (down & KEY_START) break;
+        if (exitPressed(down)) break;
         if (!machine->error.empty() || (!first && !machine->stopped.empty())) {
             if (!console) {
                 machine->saves.flush();
@@ -100,7 +105,7 @@ void run() {
                     if (!next || !next[1]) { scroll=i; break; }
                     message=next+1;
                 }
-                std::printf("%s\n\n%.880s\n\nUp/down: scroll    START: exit",failed ? "CART ERROR" : "Stopped",message);
+                std::printf("%s\n\n%.880s\n\nUp/down: scroll    %s",failed ? "CART ERROR" : "Stopped",message,exitHint());
                 refresh = false;
             }
             gspWaitForVBlank();
@@ -339,10 +344,10 @@ int main() {
         romfsExit();
     } else {
         consoleInit(GFX_BOTTOM,nullptr);
-        std::printf("Cannot mount RomFS. START: exit");
+        std::printf("Cannot mount RomFS. %s",exitHint());
         while (aptMainLoop()) {
             hidScanInput();
-            if (hidKeysDown()&KEY_START) break;
+            if (exitPressed(hidKeysDown())) break;
             gspWaitForVBlank();
         }
     }

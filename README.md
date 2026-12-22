@@ -72,10 +72,10 @@ HBL. The 3DSX embeds the processed cart and its original Lua source.
 
 - **D-pad** or **Circle Pad** controls direction. Tilting the Circle Pad
   diagonally presses two directions together. **B** and **A** map to O and X.
-  **START** exits.
+  **START** exits 3DSX builds; close an installed CIA from the HOME Menu.
 - Tap the **Touch Screen** to pause gameplay and audio. Choose **Resume Game**
   to continue or **Reset** to restart after confirmation. Use **Create Restore Point**
-  to save the current frame and **Load Restore Point** to return to it. **START** exits even while paused.
+  to save the current frame and **Load Restore Point** to return to it. In 3DSX builds, **START** exits even while paused.
 - Use **Up/Down** on the D-pad or Circle Pad to select an available action.
   Press **Right** to select the dated preview. In confirmation dialogs,
   **A** means Yes and **B** means No. After saving or loading, press **A**
