@@ -1,4 +1,6 @@
-project('pico8-virtual-console', 'cpp', meson_version: '>=0.60')
+project('pico8-virtual-console', 'cpp',
+    version: '0.0.0', # x-release-please-version
+    meson_version: '>=0.60')
 
 python = import('python').find_installation()
 subdir('vendor/z8lua')

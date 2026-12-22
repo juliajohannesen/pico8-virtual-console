@@ -57,6 +57,34 @@ Expected, harmless differences from a source-checkout build:
 - Windows `3dsxtool` stores RomFS files in alphabetical order; file contents are
   identical and the runtime opens them by name.
 
+## Releasing
+
+[release-please](https://github.com/googleapis/release-please) cuts releases
+from the commit messages on `main`, which must use
+[Conventional Commits](https://www.conventionalcommits.org) to count:
+
+| Commit | Next version, before 1.0 | From 1.0 on |
+| --- | --- | --- |
+| `fix: ...` | patch | patch |
+| `feat: ...` | minor | minor |
+| `feat!: ...` or a `BREAKING CHANGE:` footer | minor | major |
+| `docs:`, `ci:`, `chore:`, `refactor:`, `test:` or no prefix | no release | no release |
+
+1. Every push to `main` runs the tests, then opens or updates a pull request
+   holding the next version number and `CHANGELOG.md`.
+2. Merging it tags the version and creates a draft release.
+3. `packages.yml` builds both packages with the scripts above. The release is
+   published once they and `SHA256SUMS` are attached.
+
+If a package build fails, the release stays a draft: use **Re-run failed jobs**
+on that workflow run. To force a version, add a `Release-As: 1.0.0` footer to a
+commit. To try the packages without releasing, run the **Packages** workflow by
+hand.
+
+The repository setting **Actions > General > Allow GitHub Actions to create and
+approve pull requests** must be on. The bundled ARM runtime is not rebuilt
+here: refresh and commit it before releasing 3DS changes.
+
 ## Known limitations
 
 - Windows `--screenshot` (offscreen platform) renders no text: offscreen Qt
