@@ -470,7 +470,7 @@ void MainWindow::editAssets()
                                             QStringLiteral("assetMenuAudioBrowseButton"));
     layout->addLayout(paths);
     auto* banner = new QCheckBox(
-        QStringLiteral("&Virtual Console banner with cart credit and startup sound (experimental)"), &dialog);
+        QStringLiteral("&Virtual Console banner with cart credit (experimental)"), &dialog);
     banner->setObjectName(QStringLiteral("vcBannerCheck"));
     banner->setChecked(m_vcCandidate);
     layout->addWidget(banner);

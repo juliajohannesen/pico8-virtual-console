@@ -21,4 +21,4 @@ option('game_icon', type: 'string', value: '',
 option('builder', type: 'feature', value: 'disabled',
        description: 'Build the optional Qt 6 Widgets ROM builder application and its tests')
 option('vc_candidate', type: 'boolean', value: false,
-       description: 'Experimental HOME banner with USA English VC plaque (requires hardware testing)')
+       description: 'Experimental HOME banner with USA English VC plaque; the startup chime is always included (requires hardware testing)')

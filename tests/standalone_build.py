@@ -15,6 +15,38 @@ import cia_banner
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "builder" / "runtime" / "arm" / "p8vc.elf"
+STARTUP_CWAV_SHA256 = "6345ffc2fb343cbbfcb480c9f2302e1a4dd2b5a26893c25425eb5cbf07d73a41"
+
+
+def check_default_cia(temporary, bundled_driver, environment):
+    output = temporary / "default build"
+    command = [
+        sys.executable,
+        "-B",
+        str(bundled_driver),
+        "--mode", "game",
+        "--cart", str(ROOT / "carts" / "stdlib.p8"),
+        "--build-dir", str(output),
+        "--formats", "cia",
+        "--title", "Default Test",
+        "--publisher", "P8VC",
+        "--internal-title", "P8VCDefault",
+        "--product-code", "P8VD",
+        "--unique-id", "0xF8C75",
+        "--no-screen-capture",
+    ]
+    result = subprocess.run(command, env=environment, text=True, capture_output=True, timeout=90)
+    if result.returncode:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise AssertionError(f"default standalone builder exited with {result.returncode}")
+
+    cia = (output / "p8vc-game.cia").read_bytes()
+    models, cwav = cia_banner.extract_banner(cia)
+    assert set(models) == {0}, f"default CIA should have no VC plaque: {sorted(models)}"
+    assert hashlib.sha256(cwav).hexdigest() == STARTUP_CWAV_SHA256
+    cia_banner.check_hover(cwav, cia_banner.check_capture(temporary))
+    print("Verified default CIA carries the authentic PICO-8 startup chime")
 
 
 def main():
@@ -83,9 +115,7 @@ def main():
         assert len(models[10]) == 33_152
         cia_banner.inspect_candidate(models[0])
         cia_banner.inspect_locale(models[10])
-        assert hashlib.sha256(cwav).hexdigest() == (
-            "6345ffc2fb343cbbfcb480c9f2302e1a4dd2b5a26893c25425eb5cbf07d73a41"
-        )
+        assert hashlib.sha256(cwav).hexdigest() == STARTUP_CWAV_SHA256
         cia_banner.check_hover(cwav, cia_banner.check_capture(temporary))
 
         manifest = json.loads((output / "p8vc-standalone.json").read_text(encoding="utf-8"))
@@ -97,6 +127,7 @@ def main():
         print(f"Standalone CIA: {len(cia)} bytes; 3DSX: {hbl_path.stat().st_size} bytes")
         print("Verified with no Meson, Ninja, Toolbx, or other executables in PATH")
         print("Verified SMDH title, official VC icon frame, CGFX slots, and authentic CWAV")
+        check_default_cia(temporary, bundled_driver, environment)
     return 0
 
 

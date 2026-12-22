@@ -119,9 +119,10 @@ until reset or load and keeps the existing point.
 Use `meson compile -C build/meson cia` for the selected game or
 `meson compile -C build/meson runtime-cia` for Starfall. The build downloads
 verified Linux x86-64 releases of makerom 0.19.0 and bannertool 1.2.3.
-The HOME Menu icon and silent banner show a cartridge with the cart's
-`__label__` art. Starfall uses its star and ship sprites. Other carts
-without artwork use the P8 mark. The banner uses the first line of
+The HOME Menu icon and banner show a cartridge with the cart's
+`__label__` art, and the banner plays the PICO-8 startup chime. Starfall
+uses its star and ship sprites. Other carts without artwork use the P8 mark.
+The banner uses the first line of
 `__meta:title__` or the leading Lua title comment, falling back to the
 package name. The default SMDH names remain **P8VC Game** and
 **P8VC Starfall**, both published by **P8VC**.

@@ -22,6 +22,9 @@ python3 -B builder/standalone/build.py \
   --vc-candidate
 ```
 
+Every CIA embeds the PICO-8 startup chime. `--vc-candidate` only adds the
+experimental USA English Virtual Console plaque to the HOME banner.
+
 Python and Pillow must already be available when running directly from a
 checkout. A Windows application packaged with the layout below supplies them,
 so users do not install Python. `P8VC_MAKEROM`, `P8VC_BANNERTOOL`, `P8VC_3DSXTOOL`, and

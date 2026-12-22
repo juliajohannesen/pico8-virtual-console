@@ -719,11 +719,11 @@ if __name__ == "__main__":
         slots, cwav = extract_banner(cia)
         model = slots[0]
         assert model == (directory / f"{name}-banner.cgfx").read_bytes()
+        if stereo is None:
+            stereo = check_capture(directory)
+        check_hover(cwav, stereo)
         if (directory / f"{name}-banner-ue.cgfx").exists():
             assert set(slots) == {0, 10}
-            if stereo is None:
-                stereo = check_capture(directory)
-            check_hover(cwav, stereo)
             assert slots[10] == (directory / f"{name}-banner-ue.cgfx").read_bytes()
             inspect_locale(slots[10])
             result = inspect_candidate(model)

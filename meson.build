@@ -164,9 +164,9 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
                              '--title=' + display_title,
                              '--publisher=' + publisher] + banner_args,
         depend_files: presentation + banner_files + compiler_files)
-    locale_args = []
+    locale_args = ['-a', files('aux/cia/pico8-startup.wav')[0]]
     if get_option('vc_candidate')
-      locale_args = ['-ueci', home[6], '-a', files('aux/cia/pico8-startup.wav')[0]]
+      locale_args = ['-ueci', home[6]] + locale_args
     endif
     cia_icon = home[0]
     if name == 'game' and get_option('game_icon') != ''
@@ -176,7 +176,7 @@ foreach name, title : {'game': 'Game', 'runtime': 'Starfall', 'graphics': 'Graph
         input: inputs, output: 'p8vc-' + name + '.cia',
         command: [pack_cia, '@PRIVATE_DIR@', native[0], spec, '@OUTPUT@',
                   cia_icon, home[3], home[2]] + locale_args + ['@INPUT@'],
-        depend_files: files('aux/cia/build.sh'), console: true)
+        depend_files: files('aux/cia/build.sh', 'aux/cia/pico8-startup.wav'), console: true)
   endif
 endforeach
 

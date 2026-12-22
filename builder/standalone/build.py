@@ -17,7 +17,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import wave
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE_ROOT / "compiler"))
@@ -112,12 +111,6 @@ def copy_romfs(args, work):
             shutil.copy2(required_file(source / filename, f"custom runtime asset {filename}"), game / filename)
 
 
-def make_silence(path):
-    with wave.open(str(path), "wb") as sound:
-        sound.setparams((1, 2, 16000, 0, "NONE", "NONE"))
-        sound.writeframes(bytes(3200))
-
-
 def make_smdh(bannertool, image, presentation, output, long_title=None):
     run([
         bannertool,
@@ -138,14 +131,13 @@ def package_cia(args, tools, presentation, work, output):
 
     progress("cia.banner")
     banner = work / "game.bnr"
+    startup_chime = required_file(
+        SOURCE_ROOT / "aux" / "cia" / "pico8-startup.wav", "PICO-8 startup chime"
+    )
     command = [tools["bannertool"], "makebanner", "-ci", work / "game-banner.cgfx"]
     if args.vc_candidate:
-        command += ["-ueci", work / "game-banner-ue.cgfx", "-a", SOURCE_ROOT / "aux" / "cia" / "pico8-startup.wav"]
-    else:
-        silence = work / "silence.wav"
-        make_silence(silence)
-        command += ["-a", silence]
-    command += ["-o", banner]
+        command += ["-ueci", work / "game-banner-ue.cgfx"]
+    command += ["-a", startup_chime, "-o", banner]
     run(command)
 
     progress("cia.makerom")
