@@ -82,6 +82,15 @@ function api.run(param)
     control.restart = param or ""
     error(control,0)
 end
+local request = api.request
+api.request = nil
+-- The remaining commands record videos or manage files on a desktop.
+function api.extcmd(command)
+    if command=="reset" then api.run() end
+    if command=="pause" then request(false) end
+    if command=="shutdown" then request(true) end
+end
+
 -- All cart code runs in one coroutine, so flip() can suspend it anywhere and
 -- let the console finish the frame.
 local frame = {}

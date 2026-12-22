@@ -95,12 +95,33 @@ end
     fs::remove_all(dir);
 }
 
+static void testCommands(const std::filesystem::path& dir) {
+    auto cart=(dir/"commands.p8").string();
+    std::ofstream(cart) << R"(__lua__
+poke(0x4300,7)
+function _update()
+ if btnp(4) then extcmd("pause") end
+ if btnp(5) then extcmd("shutdown") end
+ if btnp(0) then poke(0x4300,1) extcmd("reset") assert(false) end
+end
+)";
+    p8::Machine m;
+    assert(m.load("runtime",cart,"",5));
+    assert(m.step(0) && !m.pauseRequested && !m.exitRequested);
+    assert(m.step(16) && m.pauseRequested && !m.exitRequested);
+    assert(m.step(32) && !m.pauseRequested && m.exitRequested);
+    assert(m.step(1) && !m.exitRequested && m.peek(0x4300)==1);
+    assert(m.step(0) && m.peek(0x4300)==7);
+    std::filesystem::remove(cart);
+}
+
 int main(int argc,char** argv) {
     assert(argc>=3);
     namespace fs=std::filesystem;
     auto dir=fs::path(argv[1]);
     fs::create_directories(dir);
     testSaves(dir/"saves");
+    testCommands(dir);
     for (int cart=2;cart<argc;++cart) {
         p8::History history;
         history.seed=581;

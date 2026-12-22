@@ -61,6 +61,7 @@ bool Machine::load(const std::string& dir,const std::string& path,
     restart=false;
     seed=initialSeed;
     updateSeconds=drawSeconds=0;
+    pauseRequested=exitRequested=false;
     environment=dir;
     saves.clear();
     return cartridge.load(path,original,memory,error) && boot(0);
@@ -91,6 +92,13 @@ bool Machine::boot(unsigned mask) {
     installMemory(L,memory);
     installGraphics(L,graphics);
     saves.install(L);
+    lua_pushlightuserdata(L,this);
+    lua_pushcclosure(L,[](lua_State* L) {
+        auto& machine=*static_cast<Machine*>(lua_touserdata(L,lua_upvalueindex(1)));
+        (lua_toboolean(L,1) ? machine.exitRequested : machine.pauseRequested)=true;
+        return 0;
+    },1);
+    lua_setfield(L,-2,"request");
     input.install(L);
     audio.install(L);
     math.install(L);
@@ -135,6 +143,7 @@ bool Machine::enter(Phase next) {
 }
 
 bool Machine::step(unsigned mask) {
+    pauseRequested=exitRequested=false;
     if (!error.empty()) return false;
     if (restart) return boot(mask);
     if (!stopped.empty()) return true;

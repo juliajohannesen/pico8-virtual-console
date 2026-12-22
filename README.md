@@ -436,6 +436,9 @@ through register `0x5f34`.
 `flip()` ends the frame wherever it is called, so carts may use their own main
 loop instead of `_update` and `_draw`.
 
+`extcmd` supports `pause` (opens the Virtual Console menu), `reset` and
+`shutdown`; the desktop-only commands are ignored.
+
 These functions are accepted but do nothing, so carts that use them still run:
 `menuitem`, `cstore`, `load`, `serial`, and `reload` from another cart.
 

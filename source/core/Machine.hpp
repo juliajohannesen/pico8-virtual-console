@@ -31,6 +31,8 @@ public:
     bool rewind();
     void forget();
     std::string error, stopped;
+    // Set by extcmd() during the last step, for the frontend to act on.
+    bool pauseRequested=false, exitRequested=false;
     double updateSeconds = 0, drawSeconds = 0;
     SaveData saves{memory};
 

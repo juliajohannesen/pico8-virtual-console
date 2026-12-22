@@ -114,6 +114,18 @@ void run() {
             fadeFrom=opacity;
             audio->play(cue);
         };
+        auto openMenu=[&]() {
+            menu=Menu::Pause;
+            machine->saves.flush();
+            input={};
+            taps=0;
+            last=now();
+            audio->pause(true);
+            audio->play(Cue::Open);
+            fadeStart=now();
+            opacity=0;
+            refresh=true;
+        };
         auto finishLoad=[&]() {
             history=slot->history();
             restored=true;
@@ -155,16 +167,7 @@ void run() {
                 previousAudio.reset();
             }
         } else if (menu==Menu::Play && (down & KEY_TOUCH) && !first) {
-            menu=Menu::Pause;
-            machine->saves.flush();
-            input={};
-            taps=0;
-            last=now();
-            audio->pause(true);
-            audio->play(Cue::Open);
-            fadeStart=now();
-            opacity=0;
-            refresh=true;
+            openMenu();
         } else if (menu!=Menu::Play && !closing) {
             touchPosition touch{};
             if (held & KEY_TOUCH) hidTouchRead(&touch);
@@ -270,7 +273,9 @@ void run() {
             ++ticks;
             changed = true;
             if (!machine->stopped.empty()) refresh=true;
+            if (machine->pauseRequested || machine->exitRequested) break;
         }
+        if (machine->exitRequested) break;
         if (!machine->error.empty()) continue;
         // At most a second of saved data is lost if the battery runs out.
         if (current-flushed>=1) {
@@ -316,6 +321,11 @@ void run() {
             if (progress>=1) resetReveal=-1;
         }
         display->present(shade);
+        // Show the frame that asked for the menu before dimming it.
+        if (machine->pauseRequested && machine->error.empty() && machine->stopped.empty()) {
+            machine->pauseRequested=false;
+            openMenu();
+        }
     }
     machine->saves.flush();
 }

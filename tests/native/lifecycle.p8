@@ -19,6 +19,7 @@ function _update60()
  if frame==131 then
   old=true
   poke(10,1)
+  extcmd("video") extcmd("set_title","x")
   coresume(cocreate(function() run("again") end))
   assert(false)
  end
