@@ -84,6 +84,17 @@ This is an unofficial project, not affiliated with Lexaloffle or Nintendo.
 Licensed under the [EUPL v1.2][license]. Third-party components keep their own
 licenses.
 
+### What the License Doesn't Cover
+
+The EUPL only applies to this project's own work. The repository and the games
+it packages also include material that belongs to others:
+
+- **Nintendo:** the Virtual Console icon border, banner models and menu icons.
+- **Lexaloffle:** the PICO-8 startup chime and logo.
+
+These remain the property of their owners, and this project's license gives you
+no rights to them.
+
 [home-menu]: docs/home-menu.png
 [releases]: https://github.com/juliajohannesen/pico8-virtual-console/releases
 [development]: docs/development.md
