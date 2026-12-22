@@ -1,8 +1,10 @@
 # Optional host-side ROM builder. QImage validates custom icons.
 qt6 = import('qt6')
-builder_qt = dependency('qt6', modules: ['Core', 'Gui', 'Concurrent'], native: true)
-builder_widgets_qt = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'Concurrent'], native: true)
-builder_test_qt = dependency('qt6', modules: ['Test'], native: true)
+# Cross builds (packaging/windows) target the host machine; normal builds stay native.
+builder_native = not meson.is_cross_build()
+builder_qt = dependency('qt6', modules: ['Core', 'Gui', 'Concurrent'], native: builder_native)
+builder_widgets_qt = dependency('qt6', modules: ['Core', 'Gui', 'Widgets', 'Concurrent'], native: builder_native)
+builder_test_qt = dependency('qt6', modules: ['Test'], native: builder_native)
 builder_includes = include_directories('.')
 
 builder_backend = static_library(
@@ -16,7 +18,7 @@ builder_backend = static_library(
   'EnvironmentProbe.cpp',
   qt6.preprocess(moc_headers: 'BuildController.hpp', dependencies: builder_qt),
   dependencies: builder_qt,
-  native: true,
+  native: builder_native,
   override_options: ['cpp_std=c++17'],
 )
 
@@ -31,23 +33,29 @@ foreach suite : ['models', 'process']
     link_with: builder_backend,
     dependencies: [builder_qt, builder_test_qt],
     cpp_args: ['-DP8VC_REPO_ROOT="' + meson.project_source_root() + '"'],
-    native: true,
+    native: builder_native,
     build_by_default: false,
     override_options: ['cpp_std=c++17'],
   )
   test('builder-' + suite, runner, timeout: 120)
 endforeach
 
+builder_app_sources = files('main.cpp', 'MainWindow.cpp')
+if host_machine.system() == 'windows'
+  builder_app_sources += import('windows').compile_resources('windows/p8vc-builder.rc')
+endif
+
 builder_app = executable(
   'p8vc-builder',
-  files('main.cpp', 'MainWindow.cpp'),
+  builder_app_sources,
   qt6.preprocess(moc_headers: 'MainWindow.hpp', include_directories: builder_includes,
                  dependencies: builder_widgets_qt),
   include_directories: builder_includes,
   link_with: builder_backend,
   dependencies: builder_widgets_qt,
   cpp_args: ['-DP8VC_REPO_ROOT="' + meson.project_source_root() + '"'],
-  native: true,
+  native: builder_native,
+  win_subsystem: 'windows',
   override_options: ['cpp_std=c++17']
 )
 
@@ -74,7 +82,7 @@ builder_ui_test = executable(
   link_with: builder_backend,
   dependencies: [builder_widgets_qt, builder_test_qt],
   cpp_args: ['-DP8VC_REPO_ROOT="' + meson.project_source_root() + '"'],
-  native: true,
+  native: builder_native,
   build_by_default: false,
   override_options: ['cpp_std=c++17'],
 )

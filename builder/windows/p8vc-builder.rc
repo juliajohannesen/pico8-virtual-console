@@ -1,0 +1,24 @@
+// Windows executable icon and version information for the packaged builder.
+#include <winver.h>
+
+IDI_ICON1 ICON "p8vc-builder.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "P8VC Builder - Nintendo 3DS"
+      VALUE "InternalName", "p8vc-builder"
+      VALUE "OriginalFilename", "p8vc-builder.exe"
+      VALUE "ProductName", "P8VC Builder"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

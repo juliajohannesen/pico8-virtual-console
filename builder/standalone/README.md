@@ -51,8 +51,10 @@ resources/
         screen-capture.exe     # Optional; label/standby art is the logged fallback
 ```
 
-The Qt controller first checks `resources/builder/standalone/build.py` when the
-source-tree driver is unavailable. On Windows it prefers `python/python.exe`.
+At startup the application looks for this bundle beside the executable
+(Windows) or in `../lib/p8vc-builder/` (AppImage, with `python/bin/python3`)
+and, when found, uses its driver and Python instead of the source tree.
+`packaging/README.md` describes how the AppImage and Windows zip are built.
 The resource directories should mirror the checkout rather than copying only
 `build.py`, because the preprocessor and artwork generator import their existing
 modules and data files.

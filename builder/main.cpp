@@ -4,10 +4,54 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QTimer>
 
 #include <cstdio>
+
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
+
+namespace {
+
+struct ApplicationBundle {
+    QString resources;
+    QString python;
+};
+
+// Packaged layouts (see packaging/README.md):
+//   Windows portable: <exe dir>/resources, <exe dir>/python/python.exe
+//   AppImage/Linux:   <prefix>/bin/p8vc-builder, <prefix>/lib/p8vc-builder/{resources,python}
+ApplicationBundle locateBundle()
+{
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    const QStringList roots = {
+        appDir.path(),
+        appDir.filePath(QStringLiteral("../lib/p8vc-builder")),
+    };
+    for (const QString& root : roots) {
+        const QDir dir(root);
+        if (!QFileInfo(dir.filePath(QStringLiteral("resources/builder/standalone/build.py"))).isFile()) {
+            continue;
+        }
+        ApplicationBundle bundle;
+        bundle.resources = QDir::cleanPath(dir.filePath(QStringLiteral("resources")));
+#if defined(Q_OS_WIN)
+        const QString python = dir.filePath(QStringLiteral("python/python.exe"));
+#else
+        const QString python = dir.filePath(QStringLiteral("python/bin/python3"));
+#endif
+        if (QFileInfo(python).isFile()) {
+            bundle.python = QDir::cleanPath(python);
+        }
+        return bundle;
+    }
+    return {};
+}
+
+} // namespace
 
 int main(int argc, char** argv)
 {
@@ -22,6 +66,18 @@ int main(int argc, char** argv)
     }
     if (offscreenMode) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
+#if defined(Q_OS_WIN)
+        // The Windows build is a GUI-subsystem program; in batch mode, print
+        // the log to the console it was started from unless output is redirected.
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN) {
+                std::freopen("CONOUT$", "w", stdout);
+            }
+            if (GetFileType(GetStdHandle(STD_ERROR_HANDLE)) == FILE_TYPE_UNKNOWN) {
+                std::freopen("CONOUT$", "w", stderr);
+            }
+        }
+#endif
     }
 
     QApplication app(argc, argv);
@@ -71,16 +127,46 @@ int main(int argc, char** argv)
 
     p8vc::BuilderArgs args;
     args.repoRoot = QDir::currentPath();
-#ifdef P8VC_REPO_ROOT
-    const QString sourceRoot = QStringLiteral(P8VC_REPO_ROOT);
-    if (QFileInfo(QDir(sourceRoot).filePath(QStringLiteral("builder/standalone/build.py"))).isFile()) {
-        args.repoRoot = sourceRoot;
-    }
-#endif
     args.cart = parser.value(QStringLiteral("cart"));
     args.buildDir = parser.value(QStringLiteral("build-dir"));
+    const ApplicationBundle bundle = locateBundle();
+    if (!bundle.resources.isEmpty()) {
+        // A packaged application ships its own driver, sample carts and Python;
+        // its resource tree is read-only, so the default build folder is per user.
+        args.repoRoot = bundle.resources;
+        // Paths given on the command line stay relative to where the user ran us.
+        const QDir cwd = QDir::current();
+        for (const char* name : { "cart", "build-dir" }) {
+            const QString option = QString::fromLatin1(name);
+            if (parser.isSet(option)) {
+                QString& value = option == QLatin1String("cart") ? args.cart : args.buildDir;
+                value = QDir::cleanPath(cwd.absoluteFilePath(value));
+            }
+        }
+        if (!bundle.python.isEmpty()) {
+            args.buildOptions.pythonProgram = bundle.python;
+        }
+        if (!parser.isSet(QStringLiteral("build-dir"))) {
+            QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+            if (documents.isEmpty()) {
+                documents = QDir::homePath();
+            }
+            args.buildDir = QDir(documents).filePath(QStringLiteral("P8VC Builder"));
+        }
+    }
+#ifdef P8VC_REPO_ROOT
+    else {
+        const QString sourceRoot = QStringLiteral(P8VC_REPO_ROOT);
+        if (QFileInfo(QDir(sourceRoot).filePath(QStringLiteral("builder/standalone/build.py"))).isFile()) {
+            args.repoRoot = sourceRoot;
+        }
+    }
+#endif
     args.format = format;
     args.outputDir = parser.value(QStringLiteral("output-dir"));
+    if (!bundle.resources.isEmpty() && !args.outputDir.isEmpty()) {
+        args.outputDir = QDir::cleanPath(QDir::current().absoluteFilePath(args.outputDir));
+    }
     args.screenshotPath = parser.value(QStringLiteral("screenshot"));
     args.vcBanner = parser.isSet(QStringLiteral("vc-banner"));
     args.batch = parser.isSet(QStringLiteral("build"));

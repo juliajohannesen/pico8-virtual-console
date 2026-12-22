@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=P8VC Builder
+Comment=Package PICO-8 cartridges as Nintendo 3DS CIA and 3DSX files
+Exec=p8vc-builder
+Icon=p8vc-builder
+Categories=Development;Utility;
+Terminal=false
