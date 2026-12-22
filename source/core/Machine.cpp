@@ -72,7 +72,7 @@ bool Machine::boot(unsigned mask) {
         lua_replace(L,1);
         lua_settop(L,1);
     } else lua_pushliteral(L,"");
-    restart=false;
+    restart=flipped=false;
     rateHz=30;
     saves.close();
     memory.reset();
@@ -98,23 +98,40 @@ bool Machine::boot(unsigned mask) {
     if (!check(lua_pcall(L,6,3,0))) return false;
     text.install(L);
 
-    if (!call("cls")) return false;
+    lua_getfield(L,api,"cls");
+    if (!check(lua_pcall(L,0,0,handler))) return false;
     if (!check(luaL_loadbuffer(L,cartridge.code.data(),cartridge.code.size(),"@game.p8"))) return false;
     lua_pushvalue(L,api);
     if (!lua_setupvalue(L,-2,1)) { error="Cannot set cartridge environment"; lua_pop(L,1); return false; }
-    if (!check(lua_pcall(L,0,0,handler)) || restart || !stopped.empty()) return error.empty();
-    lua_getfield(L,api,"_update60");
-    if (lua_toboolean(L,-1)) rateHz=60;
-    lua_pop(L,1);
-    lua_pushinteger(L,rateHz);
-    lua_setfield(L,control,"hz");
-    return call("_init");
+    phase=Phase::Main;
+    return resume() && (interrupted() || enter(Phase::Init));
 }
 
-bool Machine::call(const char* callback) {
-    lua_getfield(L,api,callback);
+// Runs the function on top of the stack, or nil to continue after flip().
+bool Machine::resume() {
+    flipped=false;
+    lua_getfield(L,control,"run");
+    lua_insert(L,-2);
+    if (!check(lua_pcall(L,1,1,0))) return false;
+    if (restart || !stopped.empty()) return true;
+    flipped=!lua_toboolean(L,-1);
+    lua_pop(L,1);
+    return true;
+}
+
+bool Machine::enter(Phase next) {
+    phase=next;
+    if (next==Phase::Init) {
+        lua_getfield(L,api,"_update60");
+        if (lua_toboolean(L,-1)) rateHz=60;
+        lua_pop(L,1);
+        lua_pushinteger(L,rateHz);
+        lua_setfield(L,control,"hz");
+    }
+    lua_getfield(L,api,next==Phase::Init ? "_init" : next==Phase::Draw ? "_draw" :
+                       rateHz==60 ? "_update60" : "_update");
     if (lua_isnil(L,-1)) { lua_pop(L,1); return true; }
-    return check(lua_pcall(L,0,0,handler));
+    return resume();
 }
 
 bool Machine::step(unsigned mask) {
@@ -125,11 +142,24 @@ bool Machine::step(unsigned mask) {
     lua_pushnumber(L,double(std::clock())/CLOCKS_PER_SEC);
     lua_setfield(L,control,"started");
     double begin=seconds();
-    if (!call(rateHz==60 ? "_update60" : "_update")) return false;
-    double mid=seconds();
-    updateSeconds+=mid-begin;
-    if (!restart && stopped.empty() && !call("_draw")) return false;
-    drawSeconds+=seconds()-mid;
+    auto lap=[&](double& total) {
+        double now=seconds();
+        total+=now-begin;
+        begin=now;
+    };
+    bool ok;
+    if (flipped) {
+        lua_pushnil(L);
+        ok=resume();
+        if (ok && !interrupted() && phase==Phase::Main) ok=enter(Phase::Init);
+    } else ok=enter(Phase::Update);
+    // Drawing follows an update in the same frame, however long it took.
+    if (ok && !interrupted() && phase==Phase::Update) {
+        lap(updateSeconds);
+        ok=enter(Phase::Draw);
+    }
+    lap(phase==Phase::Draw ? drawSeconds : updateSeconds);
+    if (!ok) return false;
     audio.tick(rateHz);
     return true;
 }
@@ -170,6 +200,8 @@ bool Machine::checkpoint() {
     saved->seed=seed;
     saved->hz=rateHz;
     saved->restart=restart;
+    saved->flipped=flipped;
+    saved->phase=phase;
     snapshot=std::move(saved);
     return true;
 }
@@ -191,6 +223,8 @@ bool Machine::rewind() {
     seed=saved.seed;
     rateHz=saved.hz;
     restart=saved.restart;
+    flipped=saved.flipped;
+    phase=saved.phase;
     stopped.clear();
     error.clear();
     return true;

@@ -429,6 +429,9 @@ into cartridge ROM. It ignores `__label__`. Each cart starts with its own
 to `0x5e00`. The 3DS stores them in `sdmc:/3ds/p8vc/<id>.p8d`, shared by every
 cart that uses the same id. Loading a restore point also restores this data.
 
+`flip()` ends the frame wherever it is called, so carts may use their own main
+loop instead of `_update` and `_draw`.
+
 These functions are accepted but do nothing, so carts that use them still run:
 `menuitem`, `cstore`, `load`, `serial`, and `reload` from another cart.
 

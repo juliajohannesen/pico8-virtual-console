@@ -35,6 +35,8 @@ public:
     SaveData saves{memory};
 
 private:
+    // The callback that is running, or that flip() left unfinished.
+    enum class Phase { Main, Init, Update, Draw };
     std::unique_ptr<Audio> headless;
     Audio& audio;
     Cartridge cartridge;
@@ -53,16 +55,21 @@ private:
         Math math;
         uint8_t secondary[16];
         int x,y,margin,seed,hz;
-        bool connected,restart;
+        bool connected,restart,flipped;
+        Phase phase;
         uint64_t cart;
     };
     std::unique_ptr<Snapshot> snapshot;
     lua_State* L;
     std::string environment;
     int seed=0, rateHz=30;
-    bool restart=false;
+    bool restart=false, flipped=false;
+    Phase phase=Phase::Main;
     bool boot(unsigned mask);
     bool check(int status);
-    bool call(const char* callback);
+    // Both leave flipped set if the cart gave up the rest of the frame.
+    bool enter(Phase next);
+    bool resume();
+    bool interrupted() const { return flipped || restart || !stopped.empty(); }
 };
 }

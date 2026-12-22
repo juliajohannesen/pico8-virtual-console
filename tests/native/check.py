@@ -51,11 +51,18 @@ def main():
     done = f'{zlib.adler32(bytes([0x77]) * 8192):08x}'
     if [r['screen'] for r in rows if int(r['tick']) >= 150] != [done, done]:
         raise SystemExit('Expected run() to restart and stop() to preserve the final frame')
+    rows = list(csv.DictReader(replay(args.host, HERE / 'flip.p8', 150)))
+    if [r['screen'] for r in rows if int(r['tick']) in (90, 120)] != [f'{zlib.adler32(bytes(8192)):08x}', done]:
+        raise SystemExit('Expected flip() to suspend for exactly one frame per call')
 
     with tempfile.TemporaryDirectory() as tmp:
         bad = Path(tmp) / 'broken.p8'
         bad.write_text('__lua__\nfunction _draw()\n missing()\nend\n')
         replay(args.host, bad, 1, ('broken.p8:3', '> missing()', 'Cart stack'))
+        bad.write_text('__lua__\nfunction f()\n flip()\n missing()\nend\nf()\n')
+        replay(args.host, bad, 2, ('broken.p8:4', '> missing()', 'Cart stack', '  6  '))
+        bad.write_text('__lua__\nyield()\n')
+        replay(args.host, bad, 1, ('attempt to yield from outside a coroutine',))
         bad.write_text('__lua__\nx=1\n__gfx__\n123\n')
         replay(args.host, bad, 1, ('gfx row at line 4',))
 

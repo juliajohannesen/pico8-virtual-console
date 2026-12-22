@@ -82,13 +82,34 @@ function api.run(param)
     control.restart = param or ""
     error(control,0)
 end
-local function resumed(ok,...)
+-- All cart code runs in one coroutine, so flip() can suspend it anywhere and
+-- let the console finish the frame.
+local frame = {}
+function api.flip() coroutine.yield(frame) end
+local function resumed(co,ok,...)
+    if ok and ...==frame then
+        -- The cart called flip() in its own coroutine: suspend that as well.
+        coroutine.yield(frame)
+        return resumed(co,coroutine.resume(co))
+    end
     if not ok and ...==control then error(control,0) end
     return ok,...
 end
-function api.coresume(co,...) return resumed(coroutine.resume(co,...)) end
+function api.coresume(co,...) return resumed(co,coroutine.resume(co,...)) end
 local function handler(err)
     if err==control then return control end
     return table.concat(diagnostics.format(diagnostics.capture(err),name,source),"\n")
+end
+
+local worker = coroutine.create(function(fn)
+    while true do fn = coroutine.yield(xpcall(fn,handler)) end
+end)
+-- Call fn, or continue it after a flip. Returns true once it has finished.
+function control.run(fn)
+    local _,ok,err = coroutine.resume(worker,fn)
+    if ok==frame then return false end
+    if ok==true and coroutine.status(worker)=="suspended" then return true end
+    if ok==false then error(err,0) end
+    error("attempt to yield from outside a coroutine",0)
 end
 return handler,control,api
