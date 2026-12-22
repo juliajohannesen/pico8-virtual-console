@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file>p8vc-builder-16.png</file>
+    <file>p8vc-builder-24.png</file>
+    <file>p8vc-builder-32.png</file>
+    <file>p8vc-builder-48.png</file>
+    <file>p8vc-builder-64.png</file>
+    <file>p8vc-builder-128.png</file>
+    <file>p8vc-builder-256.png</file>
+  </qresource>
+</RCC>

@@ -4,6 +4,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
+#include <QIcon>
 #include <QStyleFactory>
 #include <QTimer>
 
@@ -82,6 +83,13 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("P8VC"));
     QCoreApplication::setApplicationName(QStringLiteral("p8vc-builder"));
+    // Wayland takes the icon from the desktop file of this name.
+    QGuiApplication::setDesktopFileName(QStringLiteral("p8vc-builder"));
+    QIcon icon;
+    for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+        icon.addFile(QStringLiteral(":/icons/p8vc-builder-%1.png").arg(size), QSize(size, size));
+    }
+    QApplication::setWindowIcon(icon);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("P8VC Builder - Nintendo 3DS"));

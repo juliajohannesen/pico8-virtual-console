@@ -65,7 +65,10 @@ strip "$tools/makerom" "$tools/bannertool" "$tools/screen-capture"
 echo "== Qt deployment"
 install -Dm755 "$work/app/builder/p8vc-builder" "$appdir/usr/bin/p8vc-builder"
 install -Dm644 /src/packaging/appimage/p8vc-builder.desktop "$appdir/usr/share/applications/p8vc-builder.desktop"
-install -Dm644 /src/builder/runtime/arm/p8vc-icon.png "$appdir/usr/share/icons/hicolor/48x48/apps/p8vc-builder.png"
+for size in 16 24 32 48 64 128 256; do
+    install -Dm644 "/src/builder/icons/p8vc-builder-$size.png" \
+        "$appdir/usr/share/icons/hicolor/${size}x$size/apps/p8vc-builder.png"
+done
 cp /cache/linuxdeploy-x86_64.AppImage /cache/linuxdeploy-plugin-qt-x86_64.AppImage /cache/appimagetool-x86_64.AppImage "$work/"
 chmod +x "$work"/*.AppImage
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -74,8 +77,10 @@ export EXTRA_PLATFORM_PLUGINS=libqoffscreen.so
 (cd "$work" && ./linuxdeploy-x86_64.AppImage --appdir "$appdir" \
     --executable "$appdir/usr/bin/p8vc-builder" \
     --desktop-file "$appdir/usr/share/applications/p8vc-builder.desktop" \
-    --icon-file "$appdir/usr/share/icons/hicolor/48x48/apps/p8vc-builder.png" \
+    --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/p8vc-builder.png" \
     --plugin qt > "$work/linuxdeploy.log")
+# linuxdeploy links the AppImage's own icon to an arbitrary size.
+ln -sf usr/share/icons/hicolor/256x256/apps/p8vc-builder.png "$appdir/p8vc-builder.png"
 
 # Python and resources are added after linuxdeploy so it does not rewrite the
 # RPATHs of CPython's or Pillow's own bundled libraries.

@@ -48,7 +48,7 @@ endif
 builder_app = executable(
   'p8vc-builder',
   builder_app_sources,
-  qt6.preprocess(moc_headers: 'MainWindow.hpp', include_directories: builder_includes,
+  qt6.preprocess(moc_headers: 'MainWindow.hpp', qresources: 'icons/icons.qrc', include_directories: builder_includes,
                  dependencies: builder_widgets_qt),
   include_directories: builder_includes,
   link_with: builder_backend,
