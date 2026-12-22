@@ -1,4 +1,4 @@
-"""Prepare a text PICO-8 cart for the runtime using shrinko8.
+"""Prepare a PICO-8 cart (text or PNG) for the runtime using shrinko8.
 
 Resolves #include directives and converts/normalizes the cartridge through
 shrinko8's PICO-8 cart reader/writer without minifying the Lua source.
@@ -12,7 +12,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "shrinko8"))
 
-from pico_cart import CartFormat, read_cart, write_cart  # noqa: E402
+from pico_cart import (  # noqa: E402
+    CartFormat,
+    k_png_header,
+    read_cart,
+    read_cart_from_image,
+    write_cart,
+)
 
 
 def lua_bounds(data):
@@ -56,12 +62,37 @@ def write_depfile(depfile, target, dependencies):
             pass
 
 
+def png_error(error):
+    """Convert shrinko8/Pillow PNG failures into one-line user errors."""
+    message = " ".join(str(error).split())
+    lowered = message.lower()
+    if ("pillow" in lowered or "no module named 'pil'" in lowered
+            or "no module named \"pil\"" in lowered):
+        return ValueError("PNG cartridge support requires Pillow (PIL module is missing)")
+    if "wrong size" in lowered:
+        return ValueError("PNG cartridge image has wrong size; expected 160x205 pixels")
+    if "cannot identify image" in lowered or not message:
+        message = "not a readable PNG image"
+    return ValueError(f"corrupt or truncated PNG cartridge: {message}")
+
+
+def read_cart_source(source, raw, include_notifier):
+    if raw.startswith(k_png_header):
+        try:
+            return read_cart_from_image(raw, path=str(source))
+        except ImportError as error:
+            raise ValueError("PNG cartridge support requires Pillow (PIL module is missing)") from error
+        except Exception as error:
+            raise png_error(error) from error
+    if not re.search(rb"(?m)^__lua__\r?\n", raw):
+        raise ValueError("missing __lua__ section")
+    return read_cart(str(source), include_notifier=include_notifier)
+
+
 def prepare(source, output, debug_source=None, depfile=None):
     source = Path(source)
     output = Path(output)
     raw = source.read_bytes()
-    if not re.search(rb"(?m)^__lua__\r?\n", raw):
-        raise ValueError("missing __lua__ section")
     dependencies = []
     seen = set()
 
@@ -72,7 +103,7 @@ def prepare(source, output, debug_source=None, depfile=None):
             dependencies.append(normalized)
 
     note_include(source)
-    cart = read_cart(str(source), include_notifier=note_include)
+    cart = read_cart_source(source, raw, note_include)
     write_cart(str(output), cart, CartFormat.p8)
     if debug_source:
         data = output.read_bytes()

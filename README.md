@@ -47,8 +47,9 @@ the toolbox by omitting the compile step.
 
 ## Build your own cartridge
 
-After Meson setup, select a trusted text `.p8` cart. Paths can be absolute
-or relative to the project root. Quote paths containing spaces.
+After Meson setup, select a trusted `.p8` or PNG cartridge (`.p8.png` or a
+160×205 `.png`). Paths can be absolute or relative to the project root. Quote
+paths containing spaces.
 
 ```sh
 meson configure build/meson -Dcart=carts/starfall.p8
@@ -89,9 +90,11 @@ HBL. The 3DSX embeds the processed cart and its original Lua source.
   screen. Use **Up/Down** to scroll. Lua errors include the
   original source line and cart stack when available.
 
-This target accepts text cartridges only. PNG cartridges and some PICO-8
-APIs are still unsupported. Text carts may use shrinko8 `#include`
-directives; included Lua and cartridge sections are resolved at build time.
+This target accepts text `.p8` cartridges and PNG cartridges (`.p8.png` or a
+160×205 `.png`); some PICO-8 APIs are still unsupported. Text carts may use
+shrinko8 `#include` directives; included Lua and cartridge sections are
+resolved at build time. PNG cartridges keep their cartridge label for HOME
+Menu artwork, and text carts may include a `__label__` section.
 
 ## Restore points
 
@@ -172,8 +175,9 @@ title for non-Latin names. SMDH text keeps Unicode within the field limits.
 - `source/modules` implements memory, graphics, text, audio, math and
   controls. Files named `wrap_*.cpp` expose operations to Lua.
 - `vendor/z8lua` contains the PICO-8 Lua fork compiled as C++.
-- `compiler/shrinko8` and `compiler/p8.py` preprocess text carts and resolve
-  `#include` directives without minifying or rewriting the Lua dialect.
+- `compiler/shrinko8` and `compiler/p8.py` preprocess text and PNG carts and
+  resolve `#include` directives in text carts without minifying or rewriting
+  the Lua dialect.
 - `runtime` contains trusted Lua helpers for table and string operations,
   coroutines, lifecycle control and source diagnostics.
 - `platform/ctr` handles RomFS, input polling, display and the NDSP worker.
@@ -367,10 +371,11 @@ press B to restart, and press START to quit. The top screen displays the
 Meson runs `compiler/p8.py` on each demo cartridge before packaging; for
 Starfall, `meson compile -C build/meson runtime-cart` runs just the
 preprocessing step and writes `build/meson/starfall.p8`. To process another
-text cart independently, use separate input and output paths with
-`python3 compiler/p8.py input.p8 output.p8`. `#include` paths are resolved
-relative to the including cart by shrinko8, supporting included `.lua`
-files and the Lua code of included `.p8` carts. The output keeps PICO-8
+cartridge independently, use separate input and output paths with
+`python3 compiler/p8.py input.p8 output.p8` (or pass a `.p8.png`/`.png` PNG
+cartridge). `#include` paths in text carts are resolved relative to the
+including cart by shrinko8, supporting included `.lua` files and the Lua code
+of included `.p8` carts. The output keeps PICO-8
 syntax so z8lua executes it
 directly; line numbers are preserved and a matching debug source is written
 for runtime diagnostics.

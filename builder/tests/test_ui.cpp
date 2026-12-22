@@ -312,7 +312,7 @@ void TestUi::initialFormAndPrototypeBehaviors()
     window.findChild<QCheckBox*>(QStringLiteral("ciaCheck"))->setChecked(true);
     setTextOf(window, "cartEdit", QStringLiteral("carts/missing.p8"));
     QVERIFY(clickButton(window, "buildButton"));
-    QVERIFY(logOf(window).contains(QStringLiteral("Select an existing text .p8 cartridge.")));
+    QVERIFY(logOf(window).contains(QStringLiteral("Select an existing .p8 or .png cartridge.")));
     QVERIFY(!window.isRunning());
 
     window.findChild<QAction*>(QStringLiteral("clearLogAction"))->trigger();

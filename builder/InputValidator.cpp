@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QRegularExpression>
+#include <QtEndian>
 
 namespace p8vc {
 namespace {
@@ -232,9 +233,14 @@ ValidationResult InputValidator::validateCartridge(const QString& repoRoot, cons
                    QStringLiteral("Cartridge path is not a regular file: %1").arg(cartPath));
         return result;
     }
-    if (info.fileName().endsWith(QLatin1String(".png"), Qt::CaseInsensitive)) {
+
+    const QString fileName = info.fileName();
+    const bool p8Extension = fileName.endsWith(QLatin1String(".p8"), Qt::CaseInsensitive);
+    const bool pngExtension = fileName.endsWith(QLatin1String(".png"), Qt::CaseInsensitive);
+    if (!p8Extension && !pngExtension) {
         result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
-                   QStringLiteral("PNG cartridge images are not supported. Use a text .p8 cartridge."));
+                   QStringLiteral("Cartridge must be a .p8 text cartridge or a 160x205 PNG cartridge: %1")
+                       .arg(cartPath));
         return result;
     }
     if (!info.isReadable()) {
@@ -250,7 +256,56 @@ ValidationResult InputValidator::validateCartridge(const QString& repoRoot, cons
                        .arg(cartPath, file.errorString()));
         return result;
     }
-    const QByteArray data = file.readAll();
+    // PNG validation only needs the signature, IHDR chunk and dimensions.
+    const QByteArray header = file.read(24);
+    if (file.error() != QFileDevice::NoError) {
+        const QString error = file.errorString();
+        file.close();
+        result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                   QStringLiteral("Could not read cartridge file %1: %2").arg(cartPath, error));
+        return result;
+    }
+
+    static const QByteArray pngMagic = QByteArray::fromHex("89504e470d0a1a0a");
+    if (header.startsWith(pngMagic)) {
+        if (p8Extension && !pngExtension) {
+            file.close();
+            result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                       QStringLiteral("PNG cartridge data requires a .p8.png or .png extension, not .p8: %1")
+                           .arg(cartPath));
+            return result;
+        }
+        if (header.size() < 24 || header.mid(12, 4) != QByteArrayLiteral("IHDR")) {
+            file.close();
+            result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                       QStringLiteral("PNG cartridge image is truncated or invalid: %1").arg(cartPath));
+            return result;
+        }
+        const quint32 width = qFromBigEndian<quint32>(header.constData() + 16);
+        const quint32 height = qFromBigEndian<quint32>(header.constData() + 20);
+        file.close();
+        if (width != 160 || height != 205) {
+            result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                       QStringLiteral("PNG cartridge image must be 160x205 pixels (found %1x%2): %3")
+                           .arg(width).arg(height).arg(cartPath));
+        }
+        return result;
+    }
+
+    if (pngExtension) {
+        file.close();
+        if (header.isEmpty()) {
+            result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                       QStringLiteral("Cartridge file is empty: %1").arg(cartPath));
+            return result;
+        }
+        result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
+                   QStringLiteral("PNG cartridge must be a 160x205 PNG image; text cartridges must use .p8: %1")
+                       .arg(cartPath));
+        return result;
+    }
+
+    const QByteArray data = header + file.readAll();
     const bool readFailed = file.error() != QFileDevice::NoError;
     const QString readError = file.errorString();
     file.close();
@@ -260,17 +315,6 @@ ValidationResult InputValidator::validateCartridge(const QString& repoRoot, cons
         return result;
     }
 
-    static const QByteArray pngMagic = QByteArray::fromHex("89504e470d0a1a0a");
-    if (data.startsWith(pngMagic)) {
-        result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
-                   QStringLiteral("PNG cartridge data is not supported. Use a text .p8 cartridge."));
-        return result;
-    }
-    if (!info.fileName().endsWith(QLatin1String(".p8"), Qt::CaseInsensitive)) {
-        result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
-                   QStringLiteral("Text cartridges must use the .p8 extension: %1").arg(cartPath));
-        return result;
-    }
     if (data.isEmpty()) {
         result.add(QStringLiteral("cartPath"), CheckSeverity::Error,
                    QStringLiteral("Cartridge file is empty: %1").arg(cartPath));

@@ -65,6 +65,23 @@ void writePcm(const QString& path, qint64 size)
     writeBytes(path, QByteArray(static_cast<int>(size), '\0'));
 }
 
+QByteArray pngHeader(int width, int height)
+{
+    QByteArray bytes = QByteArray::fromHex("89504e470d0a1a0a0000000d49484452");
+    QByteArray dimensions(8, '\0');
+    const auto putBigEndian = [&dimensions](int offset, int value) {
+        dimensions[offset] = static_cast<char>((value >> 24) & 0xff);
+        dimensions[offset + 1] = static_cast<char>((value >> 16) & 0xff);
+        dimensions[offset + 2] = static_cast<char>((value >> 8) & 0xff);
+        dimensions[offset + 3] = static_cast<char>(value & 0xff);
+    };
+    putBigEndian(0, width);
+    putBigEndian(4, height);
+    bytes.append(dimensions);
+    bytes.append(QByteArray::fromHex("0806000000"));
+    return bytes;
+}
+
 bool makeIconImage(const QString& path, int width, int height)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -215,6 +232,10 @@ void TestModels::profileDefaults()
     QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("/tmp/my_cool-game.p8")), QStringLiteral("My Cool Game"));
     QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("myGame.p8")), QStringLiteral("My Game"));
     QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("data.p8.png")), QStringLiteral("Data"));
+    QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("foo.p8.png")), QStringLiteral("Foo"));
+    QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("foo.png")), QStringLiteral("Foo"));
+    QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("my_game.P8.PNG")), QStringLiteral("My Game"));
+    QCOMPARE(BuildProfile::suggestDisplayTitle(QStringLiteral("my_game.PNG")), QStringLiteral("My Game"));
     QVERIFY(BuildProfile::suggestDisplayTitle(QString()).isEmpty());
 
     BuildProfile copy = runtime;
@@ -603,6 +624,55 @@ void TestModels::cartridgeValidation()
 
     writeBytes(repo + QStringLiteral("/carts/empty.p8"), QByteArray());
     QVERIFY(InputValidator::validateCartridge(repo, QStringLiteral("carts/empty.p8")).hasErrors());
+
+    // PNG cartridges are valid as .p8.png, .png or plain .png at 160x205.
+    // Only the PNG signature, IHDR and dimensions need to be read.
+    writeBytes(repo + QStringLiteral("/carts/cart.p8.png"), pngHeader(160, 205));
+    QVERIFY(!InputValidator::validateCartridge(repo, QStringLiteral("carts/cart.p8.png")).hasErrors());
+    writeBytes(repo + QStringLiteral("/carts/cart.png"), pngHeader(160, 205));
+    QVERIFY(!InputValidator::validateCartridge(repo, QStringLiteral("carts/cart.png")).hasErrors());
+    writeBytes(repo + QStringLiteral("/carts/CART.P8.PNG"), pngHeader(160, 205));
+    QVERIFY(!InputValidator::validateCartridge(repo, QStringLiteral("carts/CART.P8.PNG")).hasErrors());
+    writeBytes(repo + QStringLiteral("/carts/CART.PNG"), pngHeader(160, 205));
+    QVERIFY(!InputValidator::validateCartridge(repo, QStringLiteral("carts/CART.PNG")).hasErrors());
+
+    writeBytes(repo + QStringLiteral("/carts/small.p8.png"), pngHeader(64, 64));
+    {
+        const ValidationResult result =
+            InputValidator::validateCartridge(repo, QStringLiteral("carts/small.p8.png"));
+        QVERIFY(result.hasErrors());
+        const QString message = result.errors().join(QLatin1Char(' '));
+        QVERIFY2(message.contains(QStringLiteral("160x205")), qPrintable(message));
+        QVERIFY2(message.contains(QStringLiteral("64x64")), qPrintable(message));
+    }
+    writeBytes(repo + QStringLiteral("/carts/small.png"), pngHeader(160, 204));
+    {
+        const ValidationResult result =
+            InputValidator::validateCartridge(repo, QStringLiteral("carts/small.png"));
+        QVERIFY(result.hasErrors());
+        QVERIFY(result.errors().join(QLatin1Char(' ')).contains(QStringLiteral("160x205")));
+    }
+    writeBytes(repo + QStringLiteral("/carts/truncated.png"),
+               QByteArray::fromHex("89504e470d0a1a0a"));
+    {
+        const ValidationResult result =
+            InputValidator::validateCartridge(repo, QStringLiteral("carts/truncated.png"));
+        QVERIFY(result.hasErrors());
+        const QString message = result.errors().join(QLatin1Char(' '));
+        QVERIFY2(message.contains(QStringLiteral("truncated")), qPrintable(message));
+        QVERIFY2(message.contains(QStringLiteral("PNG")), qPrintable(message));
+    }
+    writeBytes(repo + QStringLiteral("/carts/renamed-text.png"), QByteArray("__lua__\nprint(1)\n"));
+    {
+        const ValidationResult result =
+            InputValidator::validateCartridge(repo, QStringLiteral("carts/renamed-text.png"));
+        QVERIFY(result.hasErrors());
+        const QString message = result.errors().join(QLatin1Char(' '));
+        QVERIFY2(message.contains(QStringLiteral("PNG")), qPrintable(message));
+        QVERIFY2(message.contains(QStringLiteral(".p8")), qPrintable(message));
+    }
+    writeBytes(repo + QStringLiteral("/carts/renamed-text.p8.png"), QByteArray("__lua__\nprint(1)\n"));
+    QVERIFY(InputValidator::validateCartridge(repo, QStringLiteral("carts/renamed-text.p8.png")).hasErrors());
 }
 
 void TestModels::menuIconsAndAudioValidation()

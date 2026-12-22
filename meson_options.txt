@@ -1,5 +1,5 @@
 option('cart', type: 'string', value: 'carts/starfall.p8',
-       description: 'Text .p8 cartridge for the game target (absolute or project-relative path)')
+       description: 'Cartridge for the game target: .p8 text or .p8.png/.png PNG (absolute or project-relative path)')
 option('menu_icons', type: 'string', value: '',
        description: 'Optional directory of LA4 BCLIM menu icons')
 option('menu_audio', type: 'string', value: '',

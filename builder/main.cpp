@@ -87,7 +87,7 @@ int main(int argc, char** argv)
     parser.setApplicationDescription(QStringLiteral("P8VC Builder - Nintendo 3DS"));
     parser.addHelpOption();
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("cart"),
-                                        QStringLiteral("Text .p8 cartridge"),
+                                        QStringLiteral("PICO-8 cartridge (.p8, .p8.png, or .png)"),
                                         QStringLiteral("path"),
                                         QStringLiteral("carts/starfall.p8")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("build-dir"),

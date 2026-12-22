@@ -1135,7 +1135,7 @@ QString BuildController::summarizeFailure(BuildPhase phase,
     if (phase == BuildPhase::PrepareCart || hasAny({"#include", "cartridge", "p8.py", "__lua__"})) {
         if (hasAny({"#include", "cartridge", "p8.py", "__lua__", "no such file", "missing",
                     "could not", "failed", "error", "invalid"})) {
-            return QStringLiteral("Cartridge could not be prepared. Check the .p8 path, __lua__ section, and #include files.");
+            return QStringLiteral("Cartridge could not be prepared. Check the .p8/.png path, __lua__ section, #include files, or 160x205 PNG image.");
         }
     }
 

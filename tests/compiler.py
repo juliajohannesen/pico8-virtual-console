@@ -10,6 +10,28 @@ COMPILER = ROOT / "compiler" / "p8.py"
 Z8LUA = sys.argv.pop(1) if len(sys.argv) > 1 else None
 HEADER = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n"
 
+sys.path.insert(0, str(ROOT / "compiler" / "shrinko8"))
+from media_utils import Image, PixelFormat  # noqa: E402
+from pico_cart import CartFormat, MultidimArray, Point, read_cart, write_cart  # noqa: E402
+
+
+def labelled_cart():
+    cart = read_cart(str(ROOT / "carts" / "stdlib.p8"), CartFormat.p8)
+    label = MultidimArray(Point(128, 128), 0)
+    for y in range(128):
+        for x in range(128):
+            label[x, y] = ((x // 8) + (y // 8)) % 16
+    cart.label = label
+    # The PNG writer would try to render the title with its optional font asset.
+    cart.meta["title"] = []
+    return cart
+
+
+def write_png_cart(cart, destination, template):
+    if not Path(template).exists():
+        Image.create(160, 205, PixelFormat.rgba8).save(str(template))
+    write_cart(str(destination), cart, CartFormat.png, template_image=str(template))
+
 
 def lua_section(cart):
     start = cart.index("__lua__\n") + len("__lua__\n")
@@ -166,6 +188,119 @@ class CompilerTests(unittest.TestCase):
         result, _, out, _ = self.compile(source)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("__lua__", result.stderr)
+        self.assertFalse(out.exists())
+
+    def test_png_cart_conversion_preserves_code_rom_and_label(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        cart = labelled_cart()
+        self.assertTrue(any(cart.label.array))
+        text_source = root / "library.p8"
+        write_cart(str(text_source), cart, CartFormat.p8)
+        png_source = root / "library.p8.png"
+        write_png_cart(cart, png_source, root / "template.png")
+
+        results = {}
+        for kind, source in (("text", text_source), ("png", png_source)):
+            out = root / f"{kind}.p8"
+            debug = root / f"{kind}.src"
+            depfile = root / f"{kind}.d"
+            result = subprocess.run(
+                [sys.executable, "-B", str(COMPILER), str(source), str(out),
+                 "--debug-source", str(debug), "--depfile", str(depfile)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            results[kind] = (out, debug, depfile)
+        text_out, text_debug, _ = results["text"]
+        png_out, png_debug, png_depfile = results["png"]
+
+        text_cart = read_cart(str(text_out), CartFormat.p8)
+        png_cart = read_cart(str(png_out), CartFormat.p8)
+        self.assertEqual(png_cart.code, text_cart.code)
+        self.assertEqual(bytes(png_cart.rom), bytes(text_cart.rom))
+        self.assertEqual(png_cart.label.array, text_cart.label.array)
+        self.assertEqual(png_cart.label.array, cart.label.array)
+        self.assertTrue(any(png_cart.label.array))
+        self.assertEqual(png_out.read_bytes(), text_out.read_bytes())
+        self.assertEqual(png_debug.read_text().splitlines()[0], "library.p8.png")
+        self.assertEqual(png_debug.read_bytes().split(b"\n", 1)[1],
+                         text_debug.read_bytes().split(b"\n", 1)[1])
+        self.assertIn(str(png_source), png_depfile.read_text())
+
+        # Content, not the file extension, selects the reader.
+        renamed_png = root / "renamed.p8"
+        renamed_png.write_bytes(png_source.read_bytes())
+        renamed_out = root / "renamed-out.p8"
+        result = subprocess.run(
+            [sys.executable, "-B", str(COMPILER), str(renamed_png), str(renamed_out)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(renamed_out.read_bytes(), png_out.read_bytes())
+
+        text_named_png = root / "text.png"
+        text_named_png.write_bytes(text_source.read_bytes())
+        text_named_out = root / "text-named-out.p8"
+        result = subprocess.run(
+            [sys.executable, "-B", str(COMPILER), str(text_named_png), str(text_named_out)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(text_named_out.read_bytes(), text_out.read_bytes())
+
+    def test_png_cart_errors_are_clear_one_line_messages(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        out = root / "out.p8"
+
+        def run(source, env=None):
+            return subprocess.run(
+                [sys.executable, "-B", str(COMPILER), str(source), str(out)],
+                capture_output=True, text=True, env=env,
+            )
+
+        wrong_size = root / "wrong-size.p8.png"
+        Image.create(64, 64, PixelFormat.rgba8).save(str(wrong_size))
+        result = run(wrong_size)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("160x205", result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertFalse(out.exists())
+
+        corrupt = root / "corrupt.p8.png"
+        corrupt.write_bytes(b"\x89PNG\r\n\x1a\nnot a png")
+        result = run(corrupt)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("corrupt", result.stderr.lower())
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertFalse(out.exists())
+
+        full = root / "full.png"
+        Image.create(160, 205, PixelFormat.rgba8).save(str(full))
+        full_data = full.read_bytes()
+        truncated = root / "truncated.png"
+        truncated.write_bytes(full_data[:len(full_data) // 2])
+        result = run(truncated)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("truncated", result.stderr.lower())
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+        self.assertFalse(out.exists())
+
+        no_pillow_png = root / "cart.p8.png"
+        no_pillow_png.write_bytes(full_data)
+        fake = root / "fake-pil"
+        fake.mkdir()
+        (fake / "PIL.py").write_text("raise ImportError('simulated missing Pillow')\n")
+        env = os.environ.copy()
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = str(fake) + (os.pathsep + existing if existing else "")
+        result = run(no_pillow_png, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Pillow", result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
         self.assertFalse(out.exists())
 
 

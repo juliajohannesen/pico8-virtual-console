@@ -1,7 +1,7 @@
 P8VC Builder - Nintendo 3DS
 ===========================
 
-Packages PICO-8 text cartridges (.p8) as Nintendo 3DS CIA and 3DSX files.
+Packages PICO-8 cartridges (.p8 text or PNG) as Nintendo 3DS CIA and 3DSX files.
 
 Run p8vc-builder.exe. Nothing else needs to be installed: Python, Pillow,
 the prebuilt 3DS runtime and the packaging tools (makerom, bannertool,

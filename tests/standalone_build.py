@@ -128,7 +128,86 @@ def main():
         print("Verified with no Meson, Ninja, Toolbx, or other executables in PATH")
         print("Verified SMDH title, official VC icon frame, CGFX slots, and authentic CWAV")
         check_default_cia(temporary, bundled_driver, environment)
+        check_png_cart_build(temporary)
     return 0
+
+
+def check_png_cart_build(temporary):
+    """Build a CIA/3DSX from a generated PNG cart and check its label icon."""
+    resources = temporary / "png-resources"
+    for name in ("compiler", "runtime"):
+        shutil.copytree(ROOT / name, resources / name,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    (resources / "aux").mkdir(parents=True)
+    shutil.copytree(ROOT / "aux" / "cia", resources / "aux" / "cia",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    (resources / "builder").mkdir()
+    shutil.copytree(ROOT / "builder" / "runtime", resources / "builder" / "runtime")
+    shutil.copytree(ROOT / "builder" / "standalone", resources / "builder" / "standalone")
+    bundled_driver = resources / "builder" / "standalone" / "build.py"
+
+    sys.path.insert(0, str(ROOT / "compiler" / "shrinko8"))
+    from media_utils import Image, PixelFormat
+    from pico_cart import CartFormat, MultidimArray, Point, read_cart, write_cart
+
+    cart = read_cart(str(ROOT / "carts" / "stdlib.p8"), CartFormat.p8)
+    label = MultidimArray(Point(128, 128), 0)
+    for y in range(128):
+        for x in range(128):
+            label[x, y] = 8 if (x // 16 + y // 16) % 2 == 0 else 7
+    cart.label = label
+    cart.meta["title"] = []  # The PNG writer would need its optional font asset.
+    template = temporary / "png-cart-template.png"
+    Image.create(160, 205, PixelFormat.rgba8).save(str(template))
+    png_cart = temporary / "png cart.p8.png"
+    write_cart(str(png_cart), cart, CartFormat.png, template_image=str(template))
+
+    output = temporary / "build png"
+    command = [
+        sys.executable,
+        "-B",
+        str(bundled_driver),
+        "--mode", "game",
+        "--cart", str(png_cart),
+        "--build-dir", str(output),
+        "--formats", "cia", "3dsx",
+        "--title", "PNG Cart Test",
+        "--publisher", "P8VC",
+        "--internal-title", "P8VCPngT",
+        "--product-code", "P8VP",
+        "--unique-id", "0xF8C75",
+        "--no-screen-capture",
+    ]
+    result = subprocess.run(command, text=True, capture_output=True, timeout=90)
+    if result.returncode:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise AssertionError(f"standalone PNG builder exited with {result.returncode}")
+
+    cia_path = output / "p8vc-game.cia"
+    hbl_path = output / "p8vc-game.3dsx"
+    assert cia_path.stat().st_size > 100_000
+    assert hbl_path.read_bytes()[:4] == b"3DSX"
+    cia = cia_path.read_bytes()
+    smdh = cia_banner.extract_exefs(cia)[b"icon"]
+    assert "PNG Cart Test".encode("utf-16-le") in smdh
+
+    # The PNG cart's label must supply the 40x40 icon content opening.
+    sys.path.insert(0, str(ROOT / "aux" / "cia"))
+    import presentation
+    expected_icon = presentation.render_final_icon(presentation.cart_label_art(cart)).convert("RGB")
+    import struct
+    for y in range(48):
+        for x in range(48):
+            tile = (y // 8 * 6 + x // 8) * 64
+            morton = sum((((x >> bit) & 1) + 2 * ((y >> bit) & 1)) << (2 * bit)
+                         for bit in range(3))
+            actual, = struct.unpack_from("<H", smdh, 0x24C0 + 2 * (tile + morton))
+            r, g, b = expected_icon.getpixel((x, y))
+            expected = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+            assert actual == expected, f"PNG cart label icon mismatch at {x},{y}"
+    print(f"PNG cartridge CIA: {len(cia)} bytes; 3DSX: {hbl_path.stat().st_size} bytes")
+    print("Verified PNG cartridge conversion and label-derived HOME Menu icon")
 
 
 if __name__ == "__main__":

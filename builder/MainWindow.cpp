@@ -195,7 +195,7 @@ void MainWindow::setupUi(const BuilderArgs& args)
     m_filesGroup->setObjectName(QStringLiteral("filesGroup"));
     auto* paths = new QGridLayout(m_filesGroup);
     const PathRow cartRow = addPathRow(paths, QStringLiteral("&Cartridge"), args.cart,
-                                       QStringLiteral("PICO-8 cartridges (*.p8)"), this,
+                                       QStringLiteral("PICO-8 cartridges (*.p8 *.p8.png *.png)"), this,
                                        m_repoRoot, QStringLiteral("cartEdit"),
                                        QStringLiteral("browseCartButton"));
     m_cartEdit = cartRow.edit;
@@ -502,10 +502,13 @@ bool MainWindow::buildProfileFromForm(BuildProfile* profile, QString* error) con
     const QString cartText = m_cartEdit->text().trimmed();
     const QString cart = resolvePath(cartText);
     const QFileInfo cartInfo(cart);
-    if (cartText.isEmpty() || cartInfo.suffix().compare(QLatin1String("p8"), Qt::CaseInsensitive) != 0
+    const QString suffix = cartInfo.suffix();
+    if (cartText.isEmpty()
+        || (suffix.compare(QLatin1String("p8"), Qt::CaseInsensitive) != 0
+            && suffix.compare(QLatin1String("png"), Qt::CaseInsensitive) != 0)
         || !cartInfo.isFile()) {
         if (error) {
-            *error = QStringLiteral("Select an existing text .p8 cartridge.");
+            *error = QStringLiteral("Select an existing .p8 or .png cartridge.");
         }
         return false;
     }
