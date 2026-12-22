@@ -79,6 +79,11 @@ in [THIRD-PARTY.md][third-party].
 This is an unofficial project, not affiliated with Lexaloffle or Nintendo.
 [PICO-8][pico8] is developed by Lexaloffle.
 
+## License
+
+Licensed under the [EUPL v1.2][license]. Third-party components keep their own
+licenses.
+
 [home-menu]: docs/home-menu.png
 [releases]: https://github.com/juliajohannesen/pico8-virtual-console/releases
 [development]: docs/development.md
@@ -89,4 +94,5 @@ This is an unofficial project, not affiliated with Lexaloffle or Nintendo.
 [makerom]: https://github.com/3DSGuy/Project_CTR
 [bannertool]: https://github.com/carstene1ns/3ds-bannertool
 [third-party]: packaging/THIRD-PARTY.md
+[license]: LICENSE
 [pico8]: https://www.lexaloffle.com/pico-8.php

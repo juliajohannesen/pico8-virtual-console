@@ -104,6 +104,7 @@ find "$bundle/python" -name __pycache__ -type d -prune -exec rm -rf {} +
 echo "== Resources"
 python3 /src/packaging/stage_resources.py --dest "$bundle/resources" --host linux-x86_64 --tools "$tools"
 install -Dm644 /src/packaging/THIRD-PARTY.md "$bundle/THIRD-PARTY.md"
+install -m644 /src/LICENSE "$bundle/LICENSE"
 install -m644 "$bundle/python/LICENSE.txt" "$bundle/python-LICENSE.txt" 2>/dev/null || true
 
 echo "== Smoke build from the AppDir"

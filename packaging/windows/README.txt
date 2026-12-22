@@ -23,4 +23,5 @@ Command line (batch) use, for example from PowerShell:
 Because this is a windowed program, cmd.exe does not wait for it; use
 "start /wait p8vc-builder.exe ..." there.
 
+P8VC Builder is licensed under the EUPL v1.2; see LICENSE.txt.
 Third-party components and licenses: see THIRD-PARTY.md and the licenses folder.

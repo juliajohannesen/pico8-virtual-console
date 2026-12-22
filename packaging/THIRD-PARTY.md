@@ -1,5 +1,8 @@
 # Third-party components in P8VC Builder packages
 
+P8VC Builder itself is licensed under the EUPL v1.2; see `LICENSE`
+(`LICENSE.txt` on Windows).
+
 Packaged builds (AppImage and the Windows portable folder) redistribute the
 following components. License texts ship next to each component where its
 upstream provides one; versions and hashes are pinned in `packaging/fetch.sh`.

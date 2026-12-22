@@ -81,6 +81,7 @@ printf 'python313.zip\n.\nLib\\site-packages\n' > "$dist/python/python313._pth"
 
 echo "== Resources and notices"
 python3 /src/packaging/stage_resources.py --dest "$dist/resources" --host windows-x86_64 --tools "$tools"
+install -m644 /src/LICENSE "$dist/LICENSE.txt"
 install -m644 /src/packaging/THIRD-PARTY.md "$dist/THIRD-PARTY.md"
 mkdir -p "$dist/licenses/qt"
 cp /usr/share/licenses/mingw64-qt6-qtbase/LGPL-3.0-only.txt /usr/share/licenses/mingw64-qt6-qtbase/GPL-3.0-only.txt \
