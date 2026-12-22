@@ -2,7 +2,7 @@
 """Describe a PICO-8 cartridge without running it.
 
 Prints one UTF-8 JSON object with the cartridge's title, developer, derived
-internal title and HOME Menu icon availability. When the cartridge has bundled
+internal title, product code and unique ID, and HOME Menu icon availability. When the cartridge has bundled
 artwork (a __label__/PNG label or the Starfall emblem), the same 48x48 icon the
 CIA build uses is written to --icon-out; otherwise no icon file is written.
 """
@@ -159,6 +159,11 @@ def cart_metadata(cart):
     return title, developer, internal_title
 
 
+def cart_name(title, cart_path):
+    """Name used for generated IDs: the cart's title, else its file name."""
+    return title or re.sub(r"(?:\.p8)?(?:\.png)?$", "", Path(cart_path).name, flags=re.IGNORECASE)
+
+
 def cart_artwork(cart):
     """Return (PIL image or None, source string) using the build's rules."""
     label = getattr(cart, "label", None)
@@ -187,6 +192,7 @@ def read_cart(path):
 def describe(cart_path, icon_out=""):
     cart = read_cart(cart_path)
     title, developer, internal_title = cart_metadata(cart)
+    name = cart_name(title, cart_path)
     art, source = cart_artwork(cart)
     icon = art is not None
     if icon and icon_out:
@@ -201,6 +207,8 @@ def describe(cart_path, icon_out=""):
         "title": title,
         "developer": developer,
         "internal_title": internal_title,
+        "product_code": cia_metadata.generate_product_code(name),
+        "unique_id": cia_metadata.generate_unique_id(name, developer),
         "icon": icon,
         "icon_source": source,
     }

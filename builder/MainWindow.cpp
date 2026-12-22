@@ -55,6 +55,9 @@ namespace p8vc {
 namespace {
 
 constexpr int kProgressMaximum = 7;
+// Used until, or if, the cartridge does not provide generated values.
+const QString kDefaultProductCode = QStringLiteral("P8VG");
+const QString kDefaultUniqueId = QStringLiteral("0xF8C73");
 
 #if defined(Q_OS_UNIX)
 mode_t defaultFileMode()
@@ -316,12 +319,16 @@ void MainWindow::setupUi(const BuilderArgs& args)
             m_titleManuallyEdited = false;
             m_developerManuallyEdited = false;
             m_internalManuallyEdited = false;
+            m_productManuallyEdited = false;
+            m_uniqueManuallyEdited = false;
             m_customIcon.clear();
             m_cartIcon = QImage();
             m_applyingFields = true;
             m_titleEdit->setText(suggestedTitle(chosen));
             m_publisherEdit->setText(QStringLiteral("P8VC"));
             m_internalEdit->setText(QStringLiteral("P8VCGame"));
+            m_productEdit->setText(kDefaultProductCode);
+            m_uniqueEdit->setText(kDefaultUniqueId);
             m_applyingFields = false;
             updateIconPreview();
             m_immediateCartInfo = true;
@@ -384,12 +391,13 @@ void MainWindow::setupUi(const BuilderArgs& args)
     formats->addWidget(m_ciaCheck);
     formats->addWidget(m_homebrewCheck);
     package->addRow(QStringLiteral("Format:"), formats);
-    m_productEdit = new QLineEdit(QStringLiteral("P8VG"), m_packageGroup);
+    m_productEdit = new QLineEdit(kDefaultProductCode, m_packageGroup);
     m_productEdit->setObjectName(QStringLiteral("productCodeEdit"));
-    m_productEdit->setToolTip(QStringLiteral("Four letters or digits. The build adds CTR-H- automatically."));
-    m_uniqueEdit = new QLineEdit(QStringLiteral("0xF8C73"), m_packageGroup);
+    m_productEdit->setToolTip(QStringLiteral("Four letters or digits, generated from the cartridge name. The build adds CTR-H- automatically."));
+    m_uniqueEdit = new QLineEdit(kDefaultUniqueId, m_packageGroup);
     m_uniqueEdit->setObjectName(QStringLiteral("uniqueIdEdit"));
-    m_uniqueEdit->setToolTip(QStringLiteral("Installing a CIA with the same ID replaces the installed title."));
+    m_uniqueEdit->setToolTip(QStringLiteral("Generated from the cartridge name and author. "
+                                          "Installing a CIA with the same ID replaces the installed title."));
     package->addRow(QStringLiteral("Product c&ode:"), m_productEdit);
     package->addRow(QStringLiteral("&Unique ID:"), m_uniqueEdit);
     groups->addWidget(m_packageGroup, 5);
@@ -467,6 +475,16 @@ void MainWindow::setupUi(const BuilderArgs& args)
     connect(m_internalEdit, &QLineEdit::textChanged, this, [this](const QString&) {
         if (!m_applyingFields) {
             m_internalManuallyEdited = true;
+        }
+    });
+    connect(m_productEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (!m_applyingFields) {
+            m_productManuallyEdited = true;
+        }
+    });
+    connect(m_uniqueEdit, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (!m_applyingFields) {
+            m_uniqueManuallyEdited = true;
         }
     });
 }
@@ -1051,9 +1069,12 @@ void MainWindow::applyCartInfoSuccess(const QString& cartPath,
     const QJsonValue titleValue = info.value(QStringLiteral("title"));
     const QJsonValue developerValue = info.value(QStringLiteral("developer"));
     const QJsonValue internalValue = info.value(QStringLiteral("internal_title"));
+    const QJsonValue productValue = info.value(QStringLiteral("product_code"));
+    const QJsonValue uniqueValue = info.value(QStringLiteral("unique_id"));
     const QJsonValue iconValue = info.value(QStringLiteral("icon"));
     const QJsonValue sourceValue = info.value(QStringLiteral("icon_source"));
     if (!titleValue.isString() || !developerValue.isString() || !internalValue.isString()
+        || !productValue.isString() || !uniqueValue.isString()
         || !iconValue.isBool() || !sourceValue.isString()) {
         applyCartInfoFallback(cartPath, QStringLiteral("invalid metadata fields"), true, iconPath);
         return;
@@ -1082,6 +1103,12 @@ void MainWindow::applyCartInfoSuccess(const QString& cartPath,
     }
     if (!m_internalManuallyEdited) {
         m_internalEdit->setText(internalTitle.isEmpty() ? QStringLiteral("P8VCGame") : internalTitle);
+    }
+    if (!m_productManuallyEdited) {
+        m_productEdit->setText(productValue.toString());
+    }
+    if (!m_uniqueManuallyEdited) {
+        m_uniqueEdit->setText(uniqueValue.toString());
     }
     m_applyingFields = false;
     m_cartIcon = iconImage;
@@ -1116,6 +1143,12 @@ void MainWindow::applyCartInfoFallback(const QString& cartPath,
     }
     if (!m_internalManuallyEdited) {
         m_internalEdit->setText(QStringLiteral("P8VCGame"));
+    }
+    if (!m_productManuallyEdited) {
+        m_productEdit->setText(kDefaultProductCode);
+    }
+    if (!m_uniqueManuallyEdited) {
+        m_uniqueEdit->setText(kDefaultUniqueId);
     }
     m_applyingFields = false;
     m_cartIcon = QImage();

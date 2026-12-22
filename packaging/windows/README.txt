@@ -10,7 +10,7 @@ looks for the "python" and "resources" folders next to itself.
 
 Interactive builds run in a private temporary folder; when a build finishes,
 choose where to save each CIA/3DSX package. Selecting a cartridge fills the
-Title, Developer and Internal title fields and shows its label or emblem as the
+Title, Developer, Internal title, Product code and Unique ID fields and shows its label or emblem as the
 icon preview; batch builds use those autofilled values too.
 
 Batch builds (below) export to the current folder unless --output-dir or

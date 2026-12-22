@@ -24,7 +24,7 @@ wine p8vc-builder.exe --cart 'Z:\tmp\p8vc\carts\My Carts stdlib.p8' --build-dir 
 tr -d '\r' < /out/windows-wine-smoke.log | grep -E 'Project:|python.exe|exported|rror' | cut -c1-220 || true
 [ "$status" -eq 0 ] || { echo "wine-smoke: builder exited with $status" >&2; exit 1; }
 python3 -B /src/packaging/verify_package.py "/tmp/p8vc/out dir/output" \
-    --title "Orrery" --internal-title "Orrery"
+    --title "Orrery" --internal-title "Orrery" --product-code ORRE --unique-id 0xF8CAF
 
 # The batch run left a display-less wineserver session behind; a GUI started in
 # it would never reach the X server, so start a fresh session.

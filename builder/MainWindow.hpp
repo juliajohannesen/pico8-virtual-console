@@ -124,6 +124,8 @@ private:
     bool m_titleManuallyEdited = false;
     bool m_developerManuallyEdited = false;
     bool m_internalManuallyEdited = false;
+    bool m_productManuallyEdited = false;
+    bool m_uniqueManuallyEdited = false;
     bool m_applyingFields = false;
     bool m_immediateCartInfo = false;
     bool m_cartInfoLoading = false;

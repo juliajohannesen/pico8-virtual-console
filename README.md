@@ -145,9 +145,14 @@ package name. The default SMDH names remain **P8VC Game** and
 | `p8vc-game.cia` | `000400000F8C7300` |
 | `p8vc-runtime.cia` | `000400000F8C7200` |
 
-Check for a conflicting installed title before installing. All selected
-games currently share one ID, so installing another game replaces the
-previous one. The original counter demo used a different ID.
+These are the Meson defaults. The desktop builder instead generates both IDs
+from the cartridge: the unique ID is a hash of its name and author, and the
+product code is the first four letters of its name. Rebuilding a game keeps its
+ID, so installing it updates the old copy. Untitled carts use their file name.
+Generated unique IDs span 0xF8000 to 0xFEFFF (28,672 values), so two games can
+in rare cases collide; edit the Unique ID field if they do. With the Meson
+defaults, all games share one ID and installing another replaces the previous
+one. The original counter demo used a different ID.
 
 ### Preview the HOME Menu artwork
 

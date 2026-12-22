@@ -17,7 +17,9 @@ HEADER = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n"
 sys.path.insert(0, str(ROOT / "compiler" / "shrinko8"))
 sys.path.insert(0, str(ROOT / "compiler"))
 sys.path.insert(0, str(ROOT / "aux" / "cia"))
+sys.path.insert(0, str(ROOT / "builder" / "standalone"))
 import metadata as cia_metadata  # noqa: E402
+import cart_info  # noqa: E402
 from pico_cart import (  # noqa: E402
     CartFormat,
     MultidimArray,
@@ -108,6 +110,47 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(info["title"], "Meta Title")
         self.assertEqual(info["developer"], "Meta Author")
         self.assertEqual(info["internal_title"], "MetaTitle")
+
+    def test_generated_ids(self):
+        # Pinned: changing these would make rebuilt games install as new titles.
+        info = self.describe_source(["-- ~celeste~", "-- by matt thorson + noel berry"])
+        self.assertEqual((info["product_code"], info["unique_id"]), ("CELE", "0xFB632"))
+        info = self.describe_source(["-- orrery"])
+        self.assertEqual((info["product_code"], info["unique_id"]), ("ORRE", "0xF8CAF"))
+
+        # Case and spacing do not matter; the name and the author both do.
+        unique, code = cia_metadata.generate_unique_id, cia_metadata.generate_product_code
+        self.assertEqual(unique("Star  Fall", "Jane"), unique("star fall", " JANE "))
+        self.assertNotEqual(unique("Star Fall", "Jane"), unique("Star Fall", "Joe"))
+        self.assertNotEqual(unique("Star Fall", "Jane"), unique("Star Falls", "Jane"))
+        self.assertNotEqual(unique("ab", "c"), unique("a", "bc"))
+
+        # Untitled carts use their file name, whichever format they are in.
+        names = {}
+        for filename in ("my game.p8", "other game.p8"):
+            cart = write_text_cart(self.root / filename, ["print(1)"])
+            names[filename] = parse_success(run_cart_info(cart))
+        self.assertEqual(names["my game.p8"]["unique_id"], unique("my game"))
+        self.assertNotEqual(names["my game.p8"]["unique_id"], names["other game.p8"]["unique_id"])
+        self.assertEqual(names["my game.p8"]["product_code"], "MYGA")
+        for name in ("my game.p8.png", "my game.PNG", "my game.p8"):
+            self.assertEqual(cart_info.cart_name("", name), "my game")
+
+        # Short and non-Latin names are still valid, stable and distinct.
+        self.assertTrue(code("Go").startswith("GO"))
+        self.assertNotEqual(code("\u661f"), code("\u6708"))
+        shared = int(cia_metadata.DEFAULT_UNIQUE_ID, 16)
+        seen = set()
+        for index in range(60000):
+            value = int(unique(f"game {index}"), 16)
+            seen.add(value)
+        self.assertGreaterEqual(min(seen), 0xF8000)
+        self.assertLessEqual(max(seen), 0xFEFFF)
+        self.assertFalse(seen & {shared, *cia_metadata.RESERVED_UNIQUE_IDS})
+        self.assertGreater(len(seen), 24000)  # Well spread over 28,672 slots.
+        for name in ("Go", "\u661f", "", "a-b c!", "\u00c9clair"):
+            self.assertEqual(cia_metadata.normalize_product_code(code(name)), code(name))
+            cia_metadata.validate_unique_id(unique(name))
 
     def test_developer_prefixes_and_rejection(self):
         for line, expected in (

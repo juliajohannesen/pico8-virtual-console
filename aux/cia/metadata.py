@@ -13,8 +13,10 @@ CLI subcommands:
       Render the CIA title RSF from the template with validated metadata.
 """
 import argparse
+import hashlib
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +48,12 @@ RESERVED_UNIQUE_IDS = {
     COUNTER_UNIQUE_ID: "the restore counter slot",
     0xF8C72: "the P8VC Starfall runtime",
 }
+
+
+# Generated IDs stay in the 3DS "evaluation" range, which retail titles do not
+# use. 0xF8C73 is the shared slot for builds without a generated ID.
+GENERATED_UNIQUE_ID_FIRST = 0xF8000
+GENERATED_UNIQUE_ID_LAST = 0xFEFFF
 
 
 class MetadataError(ValueError):
@@ -162,6 +170,39 @@ def validate_unique_id(value, field="game_unique_id"):
             f"{field} {canonical} is reserved for {RESERVED_UNIQUE_IDS[number]} and cannot be used"
         )
     return format_unique_id(number), number
+
+
+def _identity_key(text):
+    """Ignore case, spacing and Unicode compatibility differences."""
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def generate_unique_id(name, author=""):
+    """Derive a stable CIA unique ID from the cart's name and author.
+
+    Changing this algorithm changes the ID of every game, so rebuilt CIAs would
+    install beside the old copy instead of updating it.
+    """
+    key = f"{_identity_key(name)}\0{_identity_key(author)}".encode("utf-8", "surrogatepass")
+    span = GENERATED_UNIQUE_ID_LAST - GENERATED_UNIQUE_ID_FIRST + 1
+    offset = int.from_bytes(hashlib.sha256(key).digest()[:8], "big") % span
+    number = GENERATED_UNIQUE_ID_FIRST + offset
+    while number in RESERVED_UNIQUE_IDS or number == int(DEFAULT_UNIQUE_ID, 16):
+        number += 1
+    return format_unique_id(number)
+
+
+def generate_product_code(name):
+    """Derive the four-character game ID from the cart's name (Celeste -> CELE).
+
+    Short or non-Latin names are filled up from a hash of the name.
+    """
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    letters = re.sub(r"[^A-Za-z0-9]", "", ascii_name).upper()[:4]
+    digest = hashlib.sha256(_identity_key(name).encode("utf-8", "surrogatepass")).digest()
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    filler = "".join(alphabet[byte % len(alphabet)] for byte in digest[:4])
+    return (letters + filler)[:4]
 
 
 def resolve_game(

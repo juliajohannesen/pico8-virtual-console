@@ -199,6 +199,8 @@ if has_icon and icon_out:
         handle.write(png)
 internal = title.replace(" ", "") or "P8VCGame"
 json.dump({"title": title, "developer": developer, "internal_title": internal,
+           "product_code": internal[:4].upper(),
+           "unique_id": "0x%05X" % (0xF9000 + zlib.crc32(title.encode()) % 0x1000),
            "icon": has_icon, "icon_source": "label" if has_icon else "none"},
           sys.stdout)
 sys.stdout.write("\n")
@@ -1318,6 +1320,8 @@ void TestUi::cartAutofillAndManualEdits()
                                    && textOf(window, "titleEdit") == QLatin1String("Celeste"); }));
     QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("matt thorson + noel berry"));
     QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("Celeste"));
+    QCOMPARE(textOf(window, "productCodeEdit"), QStringLiteral("CELE"));
+    QVERIFY(textOf(window, "uniqueIdEdit").startsWith(QStringLiteral("0xF9")));
     QCOMPARE(previewCenterColor(window), QColor(20, 120, 220));
     QVERIFY(logOf(window).contains(QStringLiteral("matt thorson + noel berry")) == false);
     auto* resetButton = window.findChild<QPushButton*>(QStringLiteral("iconResetButton"));
@@ -1372,6 +1376,8 @@ void TestUi::cartAutofillAndManualEdits()
     QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
     QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Manual Dev"));
     QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("ManualInternal"));
+    setTextOf(window, "productCodeEdit", QStringLiteral("MANU"));
+    setTextOf(window, "uniqueIdEdit", QStringLiteral("0xF8ABC"));
 
     setTextOf(window, "cartEdit", QStringLiteral("carts/other.p8"));
     QVERIFY(waitFor([&]() { return !window.isCartInfoLoading()
@@ -1379,6 +1385,8 @@ void TestUi::cartAutofillAndManualEdits()
     QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
     QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Manual Dev"));
     QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("ManualInternal"));
+    QCOMPARE(textOf(window, "productCodeEdit"), QStringLiteral("MANU"));
+    QCOMPARE(textOf(window, "uniqueIdEdit"), QStringLiteral("0xF8ABC"));
     QVERIFY(logOf(window).isEmpty() == false);
     QVERIFY(!logOf(window).contains(QStringLiteral("Cartridge metadata unavailable")));
 }
@@ -1425,6 +1433,8 @@ void TestUi::browseDifferentCartResetsAndRefills()
     publisherEdit->setFocus();
     publisherEdit->selectAll();
     QTest::keyClicks(publisherEdit, QStringLiteral("Old Manual Dev"));
+    setTextOf(window, "productCodeEdit", QStringLiteral("OLDM"));
+    setTextOf(window, "uniqueIdEdit", QStringLiteral("0xF8ABC"));
 
     const QString secondPath = QDir(repoRoot).filePath(QStringLiteral("carts/second.p8"));
     window.setOpenFilePrompt([&](const QString&, const QString&, const QString&) {
@@ -1435,6 +1445,8 @@ void TestUi::browseDifferentCartResetsAndRefills()
                                    && textOf(window, "titleEdit") == QLatin1String("Second Game"); }));
     QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("Second Dev"));
     QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("SecondGame"));
+    QCOMPARE(textOf(window, "productCodeEdit"), QStringLiteral("SECO"));
+    QVERIFY(textOf(window, "uniqueIdEdit").startsWith(QStringLiteral("0xF9")));
     auto* preview = window.findChild<QLabel*>(QStringLiteral("iconPreview"));
     QVERIFY(preview != nullptr);
     QVERIFY(preview->pixmap().isNull());
@@ -1529,6 +1541,8 @@ void TestUi::cartInfoFailureFallsBackAndBuilds()
                                    && textOf(window, "titleEdit") == QLatin1String("Bad Cart"); }));
     QCOMPARE(textOf(window, "publisherEdit"), QStringLiteral("P8VC"));
     QCOMPARE(textOf(window, "internalTitleEdit"), QStringLiteral("P8VCGame"));
+    QCOMPARE(textOf(window, "productCodeEdit"), QStringLiteral("P8VG"));
+    QCOMPARE(textOf(window, "uniqueIdEdit"), QStringLiteral("0xF8C73"));
     auto* preview = window.findChild<QLabel*>(QStringLiteral("iconPreview"));
     QVERIFY(preview && preview->pixmap().isNull());
     QVERIFY(preview->pixmap().isNull());
