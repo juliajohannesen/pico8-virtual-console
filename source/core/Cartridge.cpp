@@ -1,4 +1,5 @@
 #include "Cartridge.hpp"
+#include "Charset.hpp"
 #include "modules/memory/Memory.hpp"
 #include <cstdio>
 #include <string_view>
@@ -92,7 +93,7 @@ bool Cartridge::load(const std::string& path,const std::string& original,Memory&
             if (seen&flag) { error="Duplicate cart section: "+std::string(tag); return false; }
             seen|=flag;
             row=0;
-        } else if (section==sections) code.append(line);
+        } else if (section==sections) appendP8scii(code,line);
         else if (section && section->width && !line.empty() && !decode(*section,row++,line,m.rom.data())) {
             error="Invalid "+std::string(section->name)+" row at line "+std::to_string(number);
             return false;

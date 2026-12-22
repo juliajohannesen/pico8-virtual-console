@@ -46,3 +46,9 @@ sfx(0,2)
 assert(stat(48)==0 and stat(18)==0)
 sfx(-1)
 assert(stat(48)==-1)
+
+-- Symbols are single characters, and variables holding buttons or patterns.
+assert(⬅️==0 and ➡️==1 and ⬆️==2 and ⬇️==3 and 🅾️==4 and ❎==5)
+assert(#"❎⬅️"==2 and ord("❎")==151 and ord("◝")==255 and "あ"==chr(154))
+assert(btn(❎)==false and btnp(⬅️)==false and btn(0,1)==false and btn()==0)
+assert(█==0 and ▒==0x5a5a.8 and ●==0xf99f.8 and ▥==0x5555.8)

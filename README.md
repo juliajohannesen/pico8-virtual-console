@@ -404,6 +404,10 @@ print shorthand. Use `?"hello"` at the cursor or
 Fixed-point operators work on signed 16.16 values. For example, `1 >> 1`
 returns `0.5`. All binary operators below also support compound assignment.
 
+Button and pattern symbols such as `❎` and `▒` are single characters and hold
+the same values as in PICO-8. The console has one controller, so `btn` and
+`btnp` always report players 1–7 as idle.
+
 | Operation | Operators | Functions |
 | --- | --- | --- |
 | AND, OR, XOR, NOT | `&`, `\|`, `^^`, `~` | `band`, `bor`, `bxor`, `bnot` |

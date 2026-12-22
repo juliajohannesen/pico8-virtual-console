@@ -13,6 +13,7 @@ function _update60()
  frame=frame+1
  assert(t()==frame/60)
  assert(btn(1)==(frame>=120))
+ assert(btn(➡️)==btn(1) and btn(➡️,0)==btn(1) and not btn(➡️,1))
  -- Delay 2 and interval 3 in 30 Hz units become 4 and 6 at 60 Hz.
  assert(btnp(1)==(frame==120 or frame==124 or frame==130))
  if frame==131 then

@@ -32,6 +32,8 @@ void Input::install(lua_State* L) {
         if (!lua_toboolean(L,1)) lua_pushinteger(L,bits);
         else {
             double n = double(lua_tonumber(L,1));
+            // The console has one controller; players 1..7 never press anything.
+            if (double(lua_tonumber(L,2))>=1) bits = 0;
             lua_pushboolean(L,lua_type(L,1)==LUA_TNUMBER && n>=0 && n<6 &&
                               n==int(n) && (bits&(1u<<int(n))));
         }
