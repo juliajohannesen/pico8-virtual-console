@@ -171,7 +171,7 @@ QString containerFailureRemedy(ContainerFailureKind kind)
 {
     switch (kind) {
     case ContainerFailureKind::ContainerMissing:
-        return QStringLiteral("Create the devkitpro container with 'toolbox create --container devkitpro' and install devkitPro packages as in the README.");
+        return QStringLiteral("Create the devkitpro container with 'toolbox create --container devkitpro' and install devkitPro packages as in docs/development.md.");
     case ContainerFailureKind::RuntimeMissing:
         return QStringLiteral("Install and start Podman, which Toolbx needs to run the devkitpro container.");
     case ContainerFailureKind::StoppedOrBusy:

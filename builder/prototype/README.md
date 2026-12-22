@@ -1,7 +1,7 @@
 # P8VC Builder prototype
 
 Run from the repository root. Only the prototype needs PySide6 Essentials.
-Use the host and devkitPro Toolbx setup from the project README for real builds.
+Use the host and devkitPro Toolbx setup from `docs/development.md` for real builds.
 
 ```sh
 uv run --no-project --with 'PySide6-Essentials>=6.8' python builder/prototype/builder.py
