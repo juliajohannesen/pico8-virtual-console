@@ -1,5 +1,5 @@
 project('pico8-virtual-console', 'cpp',
-    version: '0.1.0', # x-release-please-version
+    version: '0.1.1', # x-release-please-version
     license: 'EUPL-1.2',
     meson_version: '>=0.60')
 
