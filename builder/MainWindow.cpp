@@ -4,7 +4,6 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -25,20 +24,35 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollBar>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
-#include <QUrl>
 #include <QVBoxLayout>
 
 #include <cstdio>
+
+#if defined(Q_OS_UNIX)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace p8vc {
 namespace {
 
 constexpr int kProgressMaximum = 7;
+
+#if defined(Q_OS_UNIX)
+mode_t defaultFileMode()
+{
+    const mode_t mask = ::umask(0);
+    ::umask(mask);
+    return static_cast<mode_t>(0666) & ~mask;
+}
+#endif
 
 QString expandUser(const QString& text)
 {
@@ -149,12 +163,20 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
                                            ? QDir::currentPath()
                                            : args.repoRoot)
                                      .absolutePath()))
+    , m_buildDirOverride(args.buildDir.trimmed())
     , m_outputDirOverride(args.outputDir)
     , m_screenshotPath(args.screenshotPath)
     , m_batch(args.batch)
     , m_vcCandidate(args.vcBanner)
     , m_controller(new BuildController(m_repoRoot, args.buildOptions, this))
 {
+    if (QCoreApplication::organizationName().isEmpty()) {
+        QCoreApplication::setOrganizationName(QStringLiteral("P8VC"));
+    }
+    if (QCoreApplication::applicationName().isEmpty()) {
+        QCoreApplication::setApplicationName(QStringLiteral("p8vc-builder"));
+    }
+
     setWindowTitle(QStringLiteral("P8VC Builder - Nintendo 3DS"));
     resize(680, 515);
 
@@ -179,7 +201,6 @@ MainWindow::MainWindow(const BuilderArgs& args, QWidget* parent)
     }
 
     setRunning(false);
-    updateFolder();
     m_cartEdit->setFocus();
 }
 
@@ -199,11 +220,6 @@ void MainWindow::setupUi(const BuilderArgs& args)
                                        m_repoRoot, QStringLiteral("cartEdit"),
                                        QStringLiteral("browseCartButton"));
     m_cartEdit = cartRow.edit;
-    const PathRow directoryRow = addPathRow(paths, QStringLiteral("Build fol&der"), args.buildDir,
-                                            QString(), this, m_repoRoot,
-                                            QStringLiteral("buildDirEdit"),
-                                            QStringLiteral("browseBuildDirButton"));
-    m_buildDirEdit = directoryRow.edit;
     layout->addWidget(m_filesGroup);
 
     auto* groups = new QHBoxLayout();
@@ -251,10 +267,10 @@ void MainWindow::setupUi(const BuilderArgs& args)
     m_customAssetsButton->setObjectName(QStringLiteral("customAssetsButton"));
     buttons->addWidget(m_customAssetsButton);
     buttons->addStretch();
-    m_openFolderButton = new QPushButton(
-        style()->standardIcon(QStyle::SP_DirOpenIcon), QStringLiteral("Open folder"), central);
-    m_openFolderButton->setObjectName(QStringLiteral("openFolderButton"));
-    buttons->addWidget(m_openFolderButton);
+    m_saveAsButton = new QPushButton(
+        style()->standardIcon(QStyle::SP_DialogSaveButton), QStringLiteral("Save as..."), central);
+    m_saveAsButton->setObjectName(QStringLiteral("saveAsButton"));
+    buttons->addWidget(m_saveAsButton);
     m_buildButton = new QPushButton(QStringLiteral("Build (F5)"), central);
     m_buildButton->setObjectName(QStringLiteral("buildButton"));
     buttons->addWidget(m_buildButton);
@@ -289,7 +305,7 @@ void MainWindow::setupUi(const BuilderArgs& args)
     setupMenus(cartRow.button);
 
     connect(m_customAssetsButton, &QPushButton::clicked, this, &MainWindow::editAssets);
-    connect(m_openFolderButton, &QPushButton::clicked, this, &MainWindow::openFolder);
+    connect(m_saveAsButton, &QPushButton::clicked, this, &MainWindow::saveAs);
     connect(m_buildButton, &QPushButton::clicked, this, &MainWindow::startBuild);
     connect(m_cancelButton, &QPushButton::clicked, this, &MainWindow::cancelBuild);
 
@@ -301,7 +317,6 @@ void MainWindow::setupUi(const BuilderArgs& args)
     connect(m_titleEdit, &QLineEdit::textEdited, this, [this](const QString&) {
         m_titleManuallyEdited = true;
     });
-    connect(m_buildDirEdit, &QLineEdit::textChanged, this, &MainWindow::updateFolder);
 }
 
 void MainWindow::setupMenus(QPushButton* browseCartButton)
@@ -312,11 +327,11 @@ void MainWindow::setupMenus(QPushButton* browseCartButton)
     m_openCartAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+O")));
     connect(m_openCartAction, &QAction::triggered, browseCartButton, &QPushButton::click);
     fileMenu->addAction(m_openCartAction);
-    m_openFolderAction = new QAction(QStringLiteral("Open build &folder"), this);
-    m_openFolderAction->setObjectName(QStringLiteral("openFolderAction"));
-    m_openFolderAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
-    connect(m_openFolderAction, &QAction::triggered, this, &MainWindow::openFolder);
-    fileMenu->addAction(m_openFolderAction);
+    m_saveAsAction = new QAction(QStringLiteral("Save &as..."), this);
+    m_saveAsAction->setObjectName(QStringLiteral("saveAsAction"));
+    m_saveAsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+S")));
+    connect(m_saveAsAction, &QAction::triggered, this, &MainWindow::saveAs);
+    fileMenu->addAction(m_saveAsAction);
     fileMenu->addSeparator();
     m_exitAction = new QAction(QStringLiteral("E&xit"), this);
     m_exitAction->setObjectName(QStringLiteral("exitAction"));
@@ -355,10 +370,6 @@ void MainWindow::connectController()
     connect(m_controller, &BuildController::runningChanged, this, &MainWindow::handleRunningChanged);
     connect(m_controller, &BuildController::phaseChanged, this, &MainWindow::handlePhaseChanged);
     connect(m_controller, &BuildController::finished, this, &MainWindow::handleFinished);
-    connect(m_controller, &BuildController::exportFailed, this, [this](const BuildResult& result) {
-        m_exportFailed = true;
-        m_pendingExportSummary = result.errorSummary;
-    });
 }
 
 void MainWindow::writeLog(const QString& line)
@@ -389,7 +400,7 @@ void MainWindow::setRunning(bool running)
     m_buildAction->setEnabled(!running);
     m_cancelButton->setEnabled(running);
     m_cancelAction->setEnabled(running);
-    updateFolder();
+    updateSaveActions();
 }
 
 void MainWindow::handleRunningChanged(bool running)
@@ -397,28 +408,145 @@ void MainWindow::handleRunningChanged(bool running)
     setRunning(running);
 }
 
-void MainWindow::updateFolder()
+void MainWindow::updateSaveActions()
 {
-    const QString text = m_buildDirEdit->text().trimmed();
-    bool available = false;
-    if (!text.isEmpty()) {
-        const QFileInfo info(resolvePath(text));
-        available = info.exists() && info.isDir();
+    const bool available = !m_running && !m_builtArtifacts.isEmpty();
+    if (m_saveAsButton) {
+        m_saveAsButton->setEnabled(available);
     }
-    m_openFolderButton->setEnabled(available);
-    m_openFolderAction->setEnabled(available);
+    if (m_saveAsAction) {
+        m_saveAsAction->setEnabled(available);
+    }
 }
 
-void MainWindow::openFolder()
+bool MainWindow::usesTemporaryBuildDir() const
 {
-    const QString path = resolvePath(m_buildDirEdit->text());
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
-        writeLog(QStringLiteral("Could not open the build folder."));
+    return m_buildDirOverride.trimmed().isEmpty();
+}
+
+void MainWindow::resetTemporaryBuildDir()
+{
+    m_tempDir.reset();
+}
+
+void MainWindow::setSaveFilePrompt(SaveFilePrompt prompt)
+{
+    m_saveFilePrompt = std::move(prompt);
+}
+
+void MainWindow::setReplacePrompt(ReplacePrompt prompt)
+{
+    m_replacePrompt = std::move(prompt);
+}
+
+void MainWindow::setMessageReporter(MessageReporter reporter)
+{
+    m_messageReporter = std::move(reporter);
+}
+
+QString MainWindow::promptSaveFile(const QString& title,
+                                   const QString& suggestedPath,
+                                   const QString& filter)
+{
+    if (m_saveFilePrompt) {
+        return m_saveFilePrompt(title, suggestedPath, filter);
     }
+    return QFileDialog::getSaveFileName(this, title, suggestedPath, filter);
+}
+
+QString MainWindow::lastSaveDir() const
+{
+    QSettings settings;
+    QString dir = settings.value(QStringLiteral("lastSaveFolder")).toString().trimmed();
+    if (dir.isEmpty() || !QDir(dir).exists()) {
+        dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if (dir.isEmpty()) {
+            dir = QDir::homePath();
+        }
+    }
+    return dir;
+}
+
+void MainWindow::rememberSaveDir(const QString& filePath)
+{
+    const QString dir = QFileInfo(filePath).absolutePath();
+    if (dir.isEmpty()) {
+        return;
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("lastSaveFolder"), dir);
+    settings.sync();
+}
+
+bool MainWindow::writePackageFile(const QString& sourcePath,
+                                  const QString& destination,
+                                  QString* error)
+{
+    QFile source(sourcePath);
+    if (!source.open(QIODevice::ReadOnly)) {
+        if (error) {
+            *error = QStringLiteral("Could not open package %1: %2")
+                         .arg(sourcePath, source.errorString());
+        }
+        return false;
+    }
+
+    QSaveFile output(destination);
+    if (!output.open(QIODevice::WriteOnly)) {
+        if (error) {
+            *error = QStringLiteral("Could not open %1 for writing: %2")
+                         .arg(destination, output.errorString());
+        }
+        return false;
+    }
+#if defined(Q_OS_UNIX)
+    const int fd = static_cast<int>(output.handle());
+    if (fd >= 0) {
+        ::fchmod(fd, defaultFileMode());
+    }
+#endif
+    while (!source.atEnd()) {
+        const QByteArray chunk = source.read(1024 * 1024);
+        if (chunk.isEmpty() && source.error() != QFileDevice::NoError) {
+            if (error) {
+                *error = QStringLiteral("Could not read package %1: %2")
+                             .arg(sourcePath, source.errorString());
+            }
+            output.cancelWriting();
+            return false;
+        }
+        if (output.write(chunk) != chunk.size()) {
+            const QString message = output.errorString();
+            output.cancelWriting();
+            if (error) {
+                *error = QStringLiteral("Could not write %1: %2").arg(destination, message);
+            }
+            return false;
+        }
+    }
+    if (source.error() != QFileDevice::NoError) {
+        if (error) {
+            *error = QStringLiteral("Could not read package %1: %2")
+                         .arg(sourcePath, source.errorString());
+        }
+        output.cancelWriting();
+        return false;
+    }
+    if (!output.commit()) {
+        if (error) {
+            *error = QStringLiteral("Could not save %1: %2")
+                         .arg(destination, output.errorString());
+        }
+        return false;
+    }
+    return true;
 }
 
 void MainWindow::saveLog()
 {
+    if (m_batch || !m_screenshotPath.isEmpty() || m_closing) {
+        return;
+    }
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save build log"),
                                                       QStringLiteral("build.log"),
                                                       QStringLiteral("Log files (*.log)"));
@@ -518,15 +646,30 @@ bool MainWindow::buildProfileFromForm(BuildProfile* profile, QString* error) con
         }
         return false;
     }
-    const QString buildDirText = m_buildDirEdit->text().trimmed();
-    if (buildDirText.isEmpty()) {
-        if (error) {
-            *error = QStringLiteral("Choose a build folder.");
+    QString buildDir;
+    QString outputDir;
+    if (usesTemporaryBuildDir()) {
+        if (!m_tempDir) {
+            if (error) {
+                *error = QStringLiteral("Could not create a temporary build folder.");
+            }
+            return false;
         }
-        return false;
+        buildDir = QDir(m_tempDir->path()).filePath(QStringLiteral("build"));
+        if (!m_outputDirOverride.trimmed().isEmpty()) {
+            outputDir = resolvePath(m_outputDirOverride);
+        } else if (m_batch) {
+            outputDir = QDir::currentPath();
+        } else {
+            outputDir = QDir(m_tempDir->path()).filePath(QStringLiteral("output"));
+        }
+    } else {
+        buildDir = resolvePath(m_buildDirOverride);
+        outputDir = m_outputDirOverride.trimmed().isEmpty()
+            ? QDir(buildDir).filePath(QStringLiteral("output"))
+            : resolvePath(m_outputDirOverride);
     }
 
-    const QString buildDir = resolvePath(buildDirText);
     BuildProfile result = BuildProfile::create(PackageMode::SelectedCart);
     result.cartPath = cart;
     result.displayTitle = m_titleEdit->text();
@@ -538,9 +681,7 @@ bool MainWindow::buildProfileFromForm(BuildProfile* profile, QString* error) con
     result.menuIconsDir = m_menuIconsDir.isEmpty() ? QString() : resolvePath(m_menuIconsDir);
     result.menuAudioDir = m_menuAudioDir.isEmpty() ? QString() : resolvePath(m_menuAudioDir);
     result.buildDir = buildDir;
-    result.outputDir = m_outputDirOverride.trimmed().isEmpty()
-        ? QDir(buildDir).filePath(QStringLiteral("output"))
-        : resolvePath(m_outputDirOverride);
+    result.outputDir = outputDir;
     result.buildCia = m_ciaCheck->isChecked();
     result.build3dsx = m_homebrewCheck->isChecked();
     result.vcCandidate = m_vcCandidate;
@@ -558,15 +699,27 @@ void MainWindow::startBuild()
     if (m_running || m_controller->isRunning()) {
         return;
     }
+    resetTemporaryBuildDir();
+    m_builtArtifacts.clear();
     m_logEdit->clear();
     m_progressBar->setMaximum(kProgressMaximum);
     m_progressBar->setValue(0);
-    m_exportFailed = false;
-    m_pendingExportSummary.clear();
     m_clock.start();
     m_timer->start();
     updateElapsed();
     setRunning(true);
+
+    if (usesTemporaryBuildDir()) {
+        m_tempDir = std::make_unique<QTemporaryDir>(
+            QDir(QDir::tempPath()).filePath(QStringLiteral("p8vc-builder-XXXXXX")));
+        if (!m_tempDir->isValid()) {
+            const QString message = QStringLiteral("Could not create a temporary build folder: %1")
+                                        .arg(m_tempDir->errorString());
+            m_tempDir.reset();
+            finishLocal(message, 1);
+            return;
+        }
+    }
 
     BuildProfile profile;
     QString error;
@@ -577,9 +730,12 @@ void MainWindow::startBuild()
     if (profile.buildCia) {
         writeLog(QStringLiteral("Installing a CIA with a matching title ID replaces the installed game."));
     }
-    BuildOptions options = m_controller->options();
-    options.overwriteExisting = false;
-    m_controller->setOptions(options);
+    if (!m_batch && m_outputDirOverride.trimmed().isEmpty()) {
+        // Interactive exports are only staging for the save dialog.
+        BuildOptions options = m_controller->options();
+        options.overwriteExisting = true;
+        m_controller->setOptions(options);
+    }
     m_controller->start(profile);
 }
 
@@ -605,7 +761,7 @@ void MainWindow::handlePhaseChanged(BuildPhase phase, const QString& label)
         && phase != BuildPhase::Failed && phase != BuildPhase::Canceled) {
         statusBar()->showMessage(QStringLiteral("%1 (%2/%3)").arg(label).arg(step).arg(kProgressMaximum));
     }
-    updateFolder();
+    updateSaveActions();
 }
 
 void MainWindow::updateElapsed()
@@ -622,6 +778,8 @@ void MainWindow::finishLocal(const QString& message, int code)
 {
     m_timer->stop();
     updateElapsed();
+    m_builtArtifacts.clear();
+    resetTemporaryBuildDir();
     writeLog(message);
     statusBar()->showMessage(message);
     setRunning(false);
@@ -645,19 +803,17 @@ void MainWindow::handleFinished(const BuildResult& result)
     m_timer->stop();
     updateElapsed();
     const bool wasCanceled = result.finalPhase == BuildPhase::Canceled;
-    const bool exportNeedsOverwrite = m_exportFailed && !result.success
-        && (result.errorSummary.contains(QStringLiteral("already exist"), Qt::CaseInsensitive)
-            || result.errorSummary.contains(QStringLiteral("Enable overwrite"), Qt::CaseInsensitive));
-    m_exportFailed = false;
-    m_pendingExportSummary = result.errorSummary;
 
     if (result.success) {
+        m_builtArtifacts = result.artifacts;
         QStringList names;
         for (const ExportedArtifact& artifact : result.artifacts) {
             names.append(QFileInfo(artifact.outputPath).fileName());
         }
-        writeLog(QStringLiteral("Build folder: %1").arg(result.buildDirectory));
-        writeLog(QStringLiteral("Output folder: %1").arg(result.outputDirectory));
+        if (!usesTemporaryBuildDir()) {
+            writeLog(QStringLiteral("Build folder: %1").arg(result.buildDirectory));
+            writeLog(QStringLiteral("Output folder: %1").arg(result.outputDirectory));
+        }
         for (const ExportedArtifact& artifact : result.artifacts) {
             writeLog(QStringLiteral("  %1 (%2 bytes)")
                          .arg(QFileInfo(artifact.outputPath).fileName())
@@ -671,11 +827,16 @@ void MainWindow::handleFinished(const BuildResult& result)
         m_progressBar->setMaximum(kProgressMaximum);
         m_progressBar->setValue(kProgressMaximum);
         setRunning(false);
+        if (!m_batch && m_screenshotPath.isEmpty() && !m_closing && !m_builtArtifacts.isEmpty()) {
+            saveBuiltPackages();
+        }
         finishBatch(0);
         return;
     }
 
     if (wasCanceled) {
+        m_builtArtifacts.clear();
+        resetTemporaryBuildDir();
         writeLog(QStringLiteral("Build canceled."));
         statusBar()->showMessage(QStringLiteral("Build canceled."));
         setRunning(false);
@@ -686,63 +847,109 @@ void MainWindow::handleFinished(const BuildResult& result)
     statusBar()->showMessage(result.errorSummary.isEmpty()
                                  ? QStringLiteral("Build failed. See build log.")
                                  : result.errorSummary);
+    m_builtArtifacts.clear();
+    resetTemporaryBuildDir();
     setRunning(false);
-    if (exportNeedsOverwrite && m_batch && !m_closing) {
-        BuildOptions options = m_controller->options();
-        options.overwriteExisting = true;
-        m_controller->setOptions(options);
-        m_exportFailed = false;
-        writeLog(QStringLiteral("Existing packages found; retrying export with overwrite enabled..."));
-        statusBar()->showMessage(QStringLiteral("Retrying export..."));
-        m_clock.start();
-        m_timer->start();
-        updateElapsed();
-        setRunning(true);
-        QTimer::singleShot(0, this, [this]() {
-            if (!m_controller->isRunning()) {
-                m_controller->retryExport();
-            }
-        });
-        return;
-    }
-    if (exportNeedsOverwrite && !m_batch && !m_closing) {
-        QTimer::singleShot(0, this, &MainWindow::promptOverwriteRetry);
-        return;
-    }
     finishBatch(1);
 }
 
-void MainWindow::promptOverwriteRetry()
+void MainWindow::saveAs()
 {
-    QMessageBox box(QMessageBox::Question, QStringLiteral("Replace existing packages?"),
-                    QStringLiteral("The selected output folder already contains one or more packages.\n\n%1\n\n"
-                                   "Overwrite the existing files and retry the export without rebuilding?")
-                        .arg(m_pendingExportSummary),
-                    QMessageBox::Yes | QMessageBox::No, this);
-    box.setDefaultButton(QMessageBox::No);
-    if (box.exec() != QMessageBox::Yes) {
-        writeLog(QStringLiteral("Export skipped; existing files were kept."));
-        statusBar()->showMessage(QStringLiteral("Export failed. Existing files were kept."));
-        if (m_closing) {
-            QTimer::singleShot(0, this, &QWidget::close);
-        }
+    if (m_running || m_builtArtifacts.isEmpty()) {
         return;
     }
-    BuildOptions options = m_controller->options();
-    options.overwriteExisting = true;
-    m_controller->setOptions(options);
-    m_exportFailed = false;
-    writeLog(QStringLiteral("Retrying export with overwrite enabled..."));
-    statusBar()->showMessage(QStringLiteral("Retrying export..."));
-    m_clock.start();
-    m_timer->start();
-    updateElapsed();
-    setRunning(true);
-    QTimer::singleShot(0, this, [this]() {
-        if (!m_controller->isRunning()) {
-            m_controller->retryExport();
+    saveBuiltPackages();
+}
+
+void MainWindow::saveBuiltPackages()
+{
+    if (m_running || m_builtArtifacts.isEmpty()) {
+        return;
+    }
+    if (m_batch || !m_screenshotPath.isEmpty() || m_closing) {
+        return;
+    }
+
+    for (const ExportedArtifact& artifact : m_builtArtifacts) {
+        if (m_closing) {
+            break;
         }
-    });
+        QString suggestedName = QFileInfo(artifact.outputPath).fileName();
+        if (suggestedName.isEmpty()) {
+            suggestedName = QStringLiteral("p8vc-game");
+        }
+        const QString ext = artifact.kind.trimmed().toLower();
+        if (!ext.isEmpty() && QFileInfo(suggestedName).suffix().compare(ext, Qt::CaseInsensitive) != 0) {
+            suggestedName += QLatin1Char('.') + ext;
+        }
+        const QString startDir = lastSaveDir();
+        const QString suggestedPath = QDir(startDir).filePath(suggestedName);
+        QString filter = QStringLiteral("All files (*)");
+        if (ext == QLatin1String("cia")) {
+            filter = QStringLiteral("CIA packages (*.cia)");
+        } else if (ext == QLatin1String("3dsx")) {
+            filter = QStringLiteral("3DSX homebrew (*.3dsx)");
+        }
+        const QString title = ext.isEmpty()
+            ? QStringLiteral("Save package")
+            : QStringLiteral("Save %1 package").arg(ext.toUpper());
+        QString chosen;
+        for (QString start = suggestedPath;;) {
+            chosen = promptSaveFile(title, start, filter);
+            if (chosen.trimmed().isEmpty() || ext.isEmpty()
+                || QFileInfo(chosen).suffix().compare(ext, Qt::CaseInsensitive) == 0) {
+                break;
+            }
+            // The dialog only checked the name as typed, so confirm replacing
+            // a file that is reached by adding the extension.
+            chosen += QLatin1Char('.') + ext;
+            if (!QFileInfo::exists(chosen) || confirmReplace(chosen)) {
+                break;
+            }
+            start = chosen;
+        }
+        if (chosen.trimmed().isEmpty()) {
+            writeLog(QStringLiteral("Save canceled; the package was kept. Use Save as... to save it."));
+            statusBar()->showMessage(QStringLiteral("Build complete. Package kept; use Save as... to save it."));
+            return;
+        }
+        rememberSaveDir(chosen);
+        QString error;
+        if (writePackageFile(artifact.outputPath, chosen, &error)) {
+            writeLog(QStringLiteral("Saved: %1").arg(chosen));
+            statusBar()->showMessage(
+                QStringLiteral("Build complete. Saved %1").arg(QFileInfo(chosen).fileName()));
+        } else {
+            reportSaveFailure(chosen, error);
+        }
+    }
+}
+
+bool MainWindow::confirmReplace(const QString& path)
+{
+    if (m_replacePrompt) {
+        return m_replacePrompt(path);
+    }
+    return QMessageBox::question(this, QStringLiteral("Replace file?"),
+                                 QStringLiteral("%1 already exists. Replace it?")
+                                     .arg(QDir::toNativeSeparators(path)),
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        == QMessageBox::Yes;
+}
+
+void MainWindow::reportSaveFailure(const QString& destination, const QString& error)
+{
+    const QString text = QStringLiteral("Could not save %1: %2").arg(destination, error);
+    writeLog(text);
+    statusBar()->showMessage(QStringLiteral("Save failed. Package kept; use Save as... to try again."));
+    if (m_batch || !m_screenshotPath.isEmpty() || m_closing) {
+        return;
+    }
+    if (m_messageReporter) {
+        m_messageReporter(QStringLiteral("Save failed"), text);
+        return;
+    }
+    QMessageBox::warning(this, QStringLiteral("Save failed"), text);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

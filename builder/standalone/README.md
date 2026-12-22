@@ -8,9 +8,11 @@ Meson, Ninja, Toolbx, CMake, devkitARM, a shell, or a network downloader.
 The Qt controller runs this driver with Python and keeps the existing process
 cancellation, artifact validation, export, and overwrite behavior. The output
 names remain `p8vc-game.cia`, `p8vc-runtime.cia`, and their `.3dsx` equivalents
-in the working directory. `p8vc-standalone.json` records the runtime hash and
-produced artifacts. Packages are staged in a temporary directory and moved into
-place only after the packaging tool succeeds.
+in the working directory. Interactive Qt builds run in a private temporary
+directory and prompt for where to save each package; `--build` with an explicit
+`--build-dir` keeps the old working-directory layout. `p8vc-standalone.json`
+records the runtime hash and produced artifacts. Packages are staged in a
+temporary directory and moved into place only after the packaging tool succeeds.
 
 From a source checkout, for example:
 

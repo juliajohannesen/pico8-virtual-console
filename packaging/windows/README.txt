@@ -8,7 +8,9 @@ the prebuilt 3DS runtime and the packaging tools (makerom, bannertool,
 3dsxtool) are all inside this folder. Keep the folder together; the program
 looks for the "python" and "resources" folders next to itself.
 
-By default packages are written to "Documents\P8VC Builder\output".
+Interactive builds run in a private temporary folder; when a build finishes,
+choose where to save each CIA/3DSX package. Batch builds (below) export to the
+current folder unless --output-dir or --build-dir is given.
 
 Command line (batch) use, for example from PowerShell:
 

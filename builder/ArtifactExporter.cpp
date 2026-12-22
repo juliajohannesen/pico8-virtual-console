@@ -8,6 +8,7 @@
 #include <QUuid>
 
 #if defined(Q_OS_UNIX)
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -187,6 +188,15 @@ QString makeTempPath(const QString& directory, const QString& prefix)
 {
     return QDir(directory).filePath(prefix + QStringLiteral("XXXXXX"));
 }
+
+#if defined(Q_OS_UNIX)
+mode_t defaultFileMode()
+{
+    const mode_t mask = ::umask(0);
+    ::umask(mask);
+    return static_cast<mode_t>(0666) & ~mask;
+}
+#endif
 
 } // namespace
 
@@ -403,8 +413,10 @@ ExportResult ArtifactExporter::exportArtifacts(const QVector<PackagedArtifact>& 
         if (copyError.isEmpty()) {
 #if defined(Q_OS_UNIX)
             const int fd = static_cast<int>(temp.handle());
-            if (fd >= 0)
+            if (fd >= 0) {
+                ::fchmod(fd, defaultFileMode());
                 ::fsync(fd);
+            }
 #endif
         }
         temp.close();

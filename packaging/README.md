@@ -34,9 +34,11 @@ AppImage: usr/bin/p8vc-builder, usr/lib/p8vc-builder/{python/bin/python3,resourc
 ```
 
 `resources/` is staged by `stage_resources.py` from Git-tracked files only and
-mirrors the checkout layout `build.py` expects. When a bundle is found, the
-default build folder is `Documents/P8VC Builder` (the bundle is read-only), and
-relative command-line paths resolve against the current directory.
+mirrors the checkout layout `build.py` expects. When a bundle is found,
+relative command-line paths resolve against the current directory; interactive
+builds use a private temporary folder and prompt for where to save each package,
+while `--build` exports to the current directory unless `--output-dir` or
+`--build-dir` is given.
 
 ## Verification
 

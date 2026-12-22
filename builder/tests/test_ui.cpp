@@ -17,7 +17,9 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyleFactory>
 #include <QTemporaryDir>
@@ -25,6 +27,10 @@
 #include <QtTest>
 
 #include <functional>
+
+#if defined(Q_OS_UNIX)
+#include <sys/stat.h>
+#endif
 
 using namespace p8vc;
 
@@ -54,6 +60,60 @@ bool writeCart(const QString& repoRoot, const QString& relativePath)
 {
     return writeBytes(QDir(repoRoot).filePath(relativePath),
                       QByteArrayLiteral("pico-8 cartridge version 2\n__lua__\nprint(1)\n"));
+}
+
+QByteArray readBytes(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return file.readAll();
+}
+
+QFileDevice::Permissions expectedFilePermissions()
+{
+#if defined(Q_OS_UNIX)
+    const mode_t mask = ::umask(0);
+    ::umask(mask);
+    const mode_t mode = static_cast<mode_t>(0666) & ~mask;
+    QFileDevice::Permissions permissions;
+    if (mode & S_IRUSR) permissions |= QFileDevice::ReadOwner;
+    if (mode & S_IWUSR) permissions |= QFileDevice::WriteOwner;
+    if (mode & S_IRGRP) permissions |= QFileDevice::ReadGroup;
+    if (mode & S_IWGRP) permissions |= QFileDevice::WriteGroup;
+    if (mode & S_IROTH) permissions |= QFileDevice::ReadOther;
+    if (mode & S_IWOTH) permissions |= QFileDevice::WriteOther;
+    return permissions;
+#else
+    return {};
+#endif
+}
+
+void verifySavedPermissions(const QString& path)
+{
+#if defined(Q_OS_UNIX)
+    const QFileDevice::Permissions mask = QFileDevice::ReadOwner | QFileDevice::WriteOwner
+        | QFileDevice::ReadGroup | QFileDevice::WriteGroup
+        | QFileDevice::ReadOther | QFileDevice::WriteOther;
+    const QFileDevice::Permissions actual = QFileInfo(path).permissions() & mask;
+    QCOMPARE(static_cast<int>(actual), static_cast<int>(expectedFilePermissions() & mask));
+    const QFileDevice::Permissions ownerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+    if ((expectedFilePermissions() & mask) != ownerOnly) {
+        QVERIFY2(actual != ownerOnly, qPrintable(QStringLiteral("Saved file is owner-only: %1").arg(path)));
+    }
+#else
+    Q_UNUSED(path);
+#endif
+}
+
+QString expectedInitialSaveDir()
+{
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (dir.isEmpty()) {
+        dir = QDir::homePath();
+    }
+    return QDir::cleanPath(dir);
 }
 
 bool makeIconPng(const QString& path)
@@ -230,6 +290,9 @@ void TestUi::init()
     qunsetenv("FAKE_MESON_FAIL_MESSAGE");
     qunsetenv("FAKE_MESON_SLOW_TARGET");
     qunsetenv("FAKE_MESON_SLOW_PID_FILE");
+    QSettings settings;
+    settings.clear();
+    settings.sync();
 }
 
 void TestUi::cleanup()
@@ -252,7 +315,6 @@ void TestUi::initialFormAndPrototypeBehaviors()
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/stdlib.p8");
-    args.buildDir = QStringLiteral("build/missing");
     args.format = QStringLiteral("cia");
     MainWindow window(args);
     window.show();
@@ -272,7 +334,17 @@ void TestUi::initialFormAndPrototypeBehaviors()
     QVERIFY(!window.findChild<QCheckBox*>(QStringLiteral("homebrewCheck"))->isChecked());
     QVERIFY(window.findChild<QPushButton*>(QStringLiteral("buildButton"))->isEnabled());
     QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("cancelButton"))->isEnabled());
-    QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("openFolderButton"))->isEnabled());
+    QVERIFY(window.findChild<QLineEdit*>(QStringLiteral("buildDirEdit")) == nullptr);
+    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("browseBuildDirButton")) == nullptr);
+    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("openFolderButton")) == nullptr);
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("openFolderAction")) == nullptr);
+    auto* saveAsButton = window.findChild<QPushButton*>(QStringLiteral("saveAsButton"));
+    QVERIFY(saveAsButton != nullptr);
+    QCOMPARE(saveAsButton->text(), QStringLiteral("Save as..."));
+    QVERIFY(!saveAsButton->isEnabled());
+    auto* saveAsAction = window.findChild<QAction*>(QStringLiteral("saveAsAction"));
+    QVERIFY(saveAsAction != nullptr);
+    QVERIFY(!saveAsAction->isEnabled());
     QCOMPARE(window.findChild<QProgressBar*>(QStringLiteral("progressBar"))->value(), 0);
     QCOMPARE(window.statusBar()->currentMessage(), QStringLiteral("Ready"));
     QCOMPARE(window.findChild<QLabel*>(QStringLiteral("elapsedLabel"))->text(), QStringLiteral("Elapsed  00:00"));
@@ -283,7 +355,6 @@ void TestUi::initialFormAndPrototypeBehaviors()
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("openCartAction"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+O")));
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("buildAction"))->shortcut(), QKeySequence(Qt::Key_F5));
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("cancelAction"))->shortcut(), QKeySequence(Qt::Key_Escape));
-    QCOMPARE(window.findChild<QAction*>(QStringLiteral("openFolderAction"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+O")));
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("saveLogAction"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+S")));
     QCOMPARE(window.findChild<QAction*>(QStringLiteral("clearLogAction"))->shortcut(), QKeySequence(QStringLiteral("Ctrl+L")));
 
@@ -296,11 +367,6 @@ void TestUi::initialFormAndPrototypeBehaviors()
     QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
     setTextOf(window, "cartEdit", QStringLiteral("carts/stdlib.p8"));
     QCOMPARE(textOf(window, "titleEdit"), QStringLiteral("Manual Title"));
-
-    setTextOf(window, "buildDirEdit", repoRoot);
-    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("openFolderButton"))->isEnabled());
-    setTextOf(window, "buildDirEdit", QStringLiteral("build/missing"));
-    QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("openFolderButton"))->isEnabled());
 
     window.findChild<QCheckBox*>(QStringLiteral("ciaCheck"))->setChecked(false);
     window.findChild<QCheckBox*>(QStringLiteral("homebrewCheck"))->setChecked(false);
@@ -343,10 +409,13 @@ void TestUi::customAssetsBuildAndExportIntegration()
         writePcm(audioDir + QLatin1Char('/') + name, 128);
     }
 
+    QTemporaryDir saveTemp;
+    QVERIFY(saveTemp.isValid());
+    const QString saveDir = saveTemp.path();
+
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/demo.p8");
-    args.buildDir = QStringLiteral("build/demo dir");
     args.format = QStringLiteral("both");
     args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
@@ -354,6 +423,15 @@ void TestUi::customAssetsBuildAndExportIntegration()
     MainWindow window(args);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QStringList suggestedPaths;
+    QStringList pendingSaves;
+    pendingSaves << QDir(saveDir).filePath(QStringLiteral("Demo CIA.cia"))
+                 << QDir(saveDir).filePath(QStringLiteral("Demo DSX.3dsx"));
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        suggestedPaths.append(suggestedPath);
+        return pendingSaves.isEmpty() ? QString() : pendingSaves.takeFirst();
+    });
 
     bool dialogHandled = false;
     QTimer::singleShot(0, &window, [&]() {
@@ -390,12 +468,24 @@ void TestUi::customAssetsBuildAndExportIntegration()
 
     const QString log = logOf(window);
     QVERIFY2(log.contains(QStringLiteral("Build complete. Demo.cia, Demo.3dsx")), qPrintable(log));
-    QVERIFY(log.contains(QStringLiteral("Output folder: %1").arg(result.outputDirectory)));
+    QVERIFY(log.contains(QStringLiteral("Saved:")));
     QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("Build complete.")));
     QCOMPARE(window.findChild<QProgressBar*>(QStringLiteral("progressBar"))->value(), 7);
     QVERIFY(window.findChild<QPushButton*>(QStringLiteral("buildButton"))->isEnabled());
     QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("cancelButton"))->isEnabled());
     QVERIFY(window.findChild<QGroupBox*>(QStringLiteral("filesGroup"))->isEnabled());
+    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("saveAsButton"))->isEnabled());
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("saveAsAction"))->isEnabled());
+
+    QCOMPARE(suggestedPaths.size(), 2);
+    QCOMPARE(QFileInfo(suggestedPaths.at(0)).fileName(), QStringLiteral("Demo.cia"));
+    QCOMPARE(QFileInfo(suggestedPaths.at(1)).fileName(), QStringLiteral("Demo.3dsx"));
+    const QString savedCia = QDir(saveDir).filePath(QStringLiteral("Demo CIA.cia"));
+    const QString savedDsx = QDir(saveDir).filePath(QStringLiteral("Demo DSX.3dsx"));
+    QCOMPARE(readBytes(savedCia), QByteArrayLiteral("dummy-cia-content"));
+    QCOMPARE(readBytes(savedDsx), QByteArrayLiteral("dummy-3dsx-content"));
+    verifySavedPermissions(savedCia);
+    verifySavedPermissions(savedDsx);
 
     const QString exportedCia = QDir(result.outputDirectory).filePath(QStringLiteral("Demo.cia"));
     const QString exportedDsx = QDir(result.outputDirectory).filePath(QStringLiteral("Demo.3dsx"));
@@ -403,6 +493,7 @@ void TestUi::customAssetsBuildAndExportIntegration()
     QVERIFY2(QFileInfo(exportedDsx).isFile() && QFileInfo(exportedDsx).size() > 0, qPrintable(exportedDsx));
     QVERIFY(QFileInfo(QDir(result.buildDirectory).filePath(QStringLiteral("p8vc-game.cia"))).isFile());
     QVERIFY(QFileInfo(QDir(result.buildDirectory).filePath(QStringLiteral("p8vc-game.3dsx"))).isFile());
+    QVERIFY(QFileInfo(result.buildDirectory).isDir());
 
     QFile mesonFile(mesonLog);
     QVERIFY(mesonFile.open(QIODevice::ReadOnly));
@@ -427,7 +518,7 @@ void TestUi::customAssetsBuildAndExportIntegration()
     QVERIFY(window.findChild<QLabel*>(QStringLiteral("elapsedLabel"))->text().startsWith(QStringLiteral("Elapsed  ")));
 }
 
-void TestUi::overwritePromptRetriesExportWithoutRebuilding()
+void TestUi::savePromptSuggestsTitleAndRemembersFolder()
 {
     QTemporaryDir temp;
     QVERIFY(temp.isValid());
@@ -435,13 +526,77 @@ void TestUi::overwritePromptRetriesExportWithoutRebuilding()
     QVERIFY(writeCart(repoRoot, QStringLiteral("carts/demo.p8")));
     const QString fakeMeson = writeFakeMesonScript(temp.path());
     QVERIFY(!fakeMeson.isEmpty());
-    const QString mesonLog = QDir(temp.path()).filePath(QStringLiteral("fake-meson.log"));
-    qputenv("FAKE_MESON_LOG", mesonLog.toUtf8());
+    QTemporaryDir saveTemp;
+    QVERIFY(saveTemp.isValid());
+    const QString saveDir = QDir(saveTemp.path()).absolutePath();
 
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/demo.p8");
-    args.buildDir = QStringLiteral("build/overwrite");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    setTextOf(window, "titleEdit", QStringLiteral("A/B:C"));
+
+    QStringList suggestedPaths;
+    QString destination = QDir(saveDir).filePath(QStringLiteral("chosen without extension"));
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        suggestedPaths.append(suggestedPath);
+        return destination;
+    });
+
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult firstResult = window.controller()->lastResult();
+    QVERIFY2(firstResult.success, qPrintable(firstResult.errorSummary));
+    QCOMPARE(suggestedPaths.size(), 1);
+    BuildProfile expectedProfile = BuildProfile::create(PackageMode::SelectedCart);
+    expectedProfile.displayTitle = QStringLiteral("A/B:C");
+    const QString expectedName = ArtifactExporter::suggestedFileName(expectedProfile, QStringLiteral("cia"));
+    const QFileInfo firstSuggestion(suggestedPaths.at(0));
+    QCOMPARE(firstSuggestion.fileName(), expectedName);
+    QVERIFY(firstSuggestion.fileName().endsWith(QStringLiteral(".cia")));
+    QCOMPARE(QDir(firstSuggestion.absolutePath()).absolutePath(), expectedInitialSaveDir());
+    const QString savedFirst = destination + QStringLiteral(".cia");
+    QVERIFY(QFileInfo(savedFirst).isFile());
+    QCOMPARE(readBytes(savedFirst), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(savedFirst);
+
+    QSettings settings;
+    QCOMPARE(settings.value(QStringLiteral("lastSaveFolder")).toString(), QDir(saveDir).absolutePath());
+
+    finishedSpy.clear();
+    destination = QDir(saveDir).filePath(QStringLiteral("second.cia"));
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    QCOMPARE(suggestedPaths.size(), 2);
+    const QFileInfo secondSuggestion(suggestedPaths.at(1));
+    QCOMPARE(secondSuggestion.fileName(), expectedName);
+    QCOMPARE(QDir(secondSuggestion.absolutePath()).absolutePath(), QDir(saveDir).absolutePath());
+    QVERIFY(QFileInfo(destination).isFile());
+    QCOMPARE(readBytes(destination), QByteArrayLiteral("dummy-cia-content"));
+}
+
+void TestUi::cancelSaveKeepsPackageAndSaveAsSaves()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/demo.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    QTemporaryDir destTemp;
+    QVERIFY(destTemp.isValid());
+    const QString destDir = QDir(destTemp.path()).absolutePath();
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/demo.p8");
     args.format = QStringLiteral("cia");
     args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
@@ -450,44 +605,377 @@ void TestUi::overwritePromptRetriesExportWithoutRebuilding()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
+    int promptCount = 0;
+    QString promptResult;
+    QStringList suggestions;
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        ++promptCount;
+        suggestions.append(suggestedPath);
+        return promptResult;
+    });
+
     QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
     QVERIFY(clickButton(window, "buildButton"));
     QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
-    QVERIFY(window.controller()->lastResult().success);
-    QVERIFY(logOf(window).contains(QStringLiteral("Build complete.")));
-
-    finishedSpy.clear();
-    bool promptAccepted = false;
-    QTimer promptTimer;
-    promptTimer.setInterval(20);
-    QObject::connect(&promptTimer, &QTimer::timeout, &promptTimer, [&]() {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (!box || !box->text().contains(QStringLiteral("Overwrite the existing files"))) {
-            return;
-        }
-        auto* yes = box->button(QMessageBox::Yes);
-        if (yes) {
-            promptAccepted = true;
-            yes->click();
-        }
-        promptTimer.stop();
-    });
-    promptTimer.start();
-    QVERIFY(clickButton(window, "buildButton"));
-    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 2 && !window.isRunning(); }, 10000));
-    promptTimer.stop();
-    QVERIFY(promptAccepted);
-    QVERIFY(window.controller()->lastResult().success);
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    QCOMPARE(result.artifacts.size(), 1);
+    const QString sourcePath = result.artifacts.first().outputPath;
+    QVERIFY(QFileInfo(sourcePath).isFile());
+    QCOMPARE(readBytes(sourcePath), QByteArrayLiteral("dummy-cia-content"));
+    QCOMPARE(promptCount, 1);
+    QVERIFY(!window.isRunning());
     const QString log = logOf(window);
-    QVERIFY2(log.contains(QStringLiteral("Retrying export with overwrite enabled...")), qPrintable(log));
-    QVERIFY(log.count(QStringLiteral("Build complete.")) >= 1);
-    QVERIFY(window.controller()->options().overwriteExisting);
+    QVERIFY2(log.contains(QStringLiteral("Build complete.")), qPrintable(log));
+    QVERIFY2(log.contains(QStringLiteral("Save canceled")), qPrintable(log));
+    auto* saveAsButton = window.findChild<QPushButton*>(QStringLiteral("saveAsButton"));
+    QVERIFY(saveAsButton != nullptr);
+    QVERIFY(saveAsButton->isEnabled());
+    auto* saveAsAction = window.findChild<QAction*>(QStringLiteral("saveAsAction"));
+    QVERIFY(saveAsAction != nullptr);
+    QVERIFY(saveAsAction->isEnabled());
 
-    QFile mesonFile(mesonLog);
-    QVERIFY(mesonFile.open(QIODevice::ReadOnly));
-    const QStringList calls = QString::fromUtf8(mesonFile.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    mesonFile.close();
-    QCOMPARE(calls.size(), 8);
+    promptResult = QDir(destDir).filePath(QStringLiteral("saved by button"));
+    QVERIFY(clickButton(window, "saveAsButton"));
+    QCOMPARE(promptCount, 2);
+    QCOMPARE(QFileInfo(suggestions.at(1)).fileName(), QStringLiteral("Demo.cia"));
+    const QString savedByButton = QDir(destDir).filePath(QStringLiteral("saved by button.cia"));
+    QVERIFY(QFileInfo(savedByButton).isFile());
+    QCOMPARE(readBytes(savedByButton), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(savedByButton);
+    QVERIFY(logOf(window).contains(QStringLiteral("Saved:")));
+    QVERIFY(QFileInfo(sourcePath).isFile());
+    QVERIFY(saveAsButton->isEnabled());
+    QVERIFY(saveAsAction->isEnabled());
+
+    // Adding the extension must not silently replace an existing file.
+    QVERIFY(writeBytes(savedByButton, QByteArrayLiteral("precious")));
+    int replaceQuestions = 0;
+    QString replacePath;
+    window.setReplacePrompt([&](const QString& path) {
+        ++replaceQuestions;
+        replacePath = path;
+        promptResult.clear(); // The user then cancels the reopened dialog.
+        return false;
+    });
+    QVERIFY(clickButton(window, "saveAsButton"));
+    QCOMPARE(replaceQuestions, 1);
+    QCOMPARE(replacePath, savedByButton);
+    QCOMPARE(promptCount, 4);
+    QCOMPARE(readBytes(savedByButton), QByteArrayLiteral("precious"));
+    promptResult = QDir(destDir).filePath(QStringLiteral("saved by button"));
+    window.setReplacePrompt([](const QString&) { return true; });
+    QVERIFY(clickButton(window, "saveAsButton"));
+    QCOMPARE(promptCount, 5);
+    QCOMPARE(readBytes(savedByButton), QByteArrayLiteral("dummy-cia-content"));
+
+    promptResult = QDir(destDir).filePath(QStringLiteral("from action.cia"));
+    saveAsAction->trigger();
+    QCOMPARE(promptCount, 6);
+    QCOMPARE(QDir(QFileInfo(suggestions.last()).absolutePath()).absolutePath(), QDir(destDir).absolutePath());
+    const QString savedByAction = QDir(destDir).filePath(QStringLiteral("from action.cia"));
+    QVERIFY(QFileInfo(savedByAction).isFile());
+    QCOMPARE(readBytes(savedByAction), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(savedByAction);
+}
+
+void TestUi::bothFormatsPromptAndSaveSeparately()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/demo.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    QTemporaryDir saveTemp;
+    QVERIFY(saveTemp.isValid());
+    const QString saveDir = QDir(saveTemp.path()).absolutePath();
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/demo.p8");
+    args.format = QStringLiteral("both");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QStringList suggestions;
+    QStringList responses;
+    responses << QDir(saveDir).filePath(QStringLiteral("Saved CIA"))
+              << QDir(saveDir).filePath(QStringLiteral("Saved DSX.3dsx"));
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        suggestions.append(suggestedPath);
+        return responses.isEmpty() ? QString() : responses.takeFirst();
+    });
+
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    QCOMPARE(suggestions.size(), 2);
+    QCOMPARE(QFileInfo(suggestions.at(0)).fileName(), QStringLiteral("Demo.cia"));
+    QCOMPARE(QFileInfo(suggestions.at(1)).fileName(), QStringLiteral("Demo.3dsx"));
+    const QString savedCia = QDir(saveDir).filePath(QStringLiteral("Saved CIA.cia"));
+    const QString savedDsx = QDir(saveDir).filePath(QStringLiteral("Saved DSX.3dsx"));
+    QVERIFY(QFileInfo(savedCia).isFile());
+    QVERIFY(QFileInfo(savedDsx).isFile());
+    QCOMPARE(readBytes(savedCia), QByteArrayLiteral("dummy-cia-content"));
+    QCOMPARE(readBytes(savedDsx), QByteArrayLiteral("dummy-3dsx-content"));
+    verifySavedPermissions(savedCia);
+    verifySavedPermissions(savedDsx);
+    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("saveAsButton"))->isEnabled());
+}
+
+void TestUi::saveFailureReportsAndKeepsPackageForRetry()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/demo.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    QTemporaryDir destTemp;
+    QVERIFY(destTemp.isValid());
+    const QString destDir = QDir(destTemp.path()).absolutePath();
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/demo.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    const QString badDestination = QDir(destDir).filePath(QStringLiteral("missing/subdir/Game.cia"));
+    QString promptResult = badDestination;
+    QStringList messages;
+    window.setSaveFilePrompt([&](const QString&, const QString&, const QString&) {
+        return promptResult;
+    });
+    window.setMessageReporter([&](const QString& title, const QString& text) {
+        messages.append(title + QStringLiteral(": ") + text);
+    });
+
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    QCOMPARE(result.artifacts.size(), 1);
+    const QString sourcePath = result.artifacts.first().outputPath;
+    QVERIFY(QFileInfo(sourcePath).isFile());
+    QCOMPARE(readBytes(sourcePath), QByteArrayLiteral("dummy-cia-content"));
+    QVERIFY(!QFileInfo(badDestination).exists());
+    QCOMPARE(messages.size(), 1);
+    QVERIFY2(messages.first().contains(QStringLiteral("Could not save")), qPrintable(messages.first()));
+    QVERIFY2(messages.first().contains(badDestination), qPrintable(messages.first()));
+    const QString log = logOf(window);
+    QVERIFY2(log.contains(QStringLiteral("Could not save")), qPrintable(log));
+    QVERIFY(log.contains(badDestination));
+    auto* saveAsButton = window.findChild<QPushButton*>(QStringLiteral("saveAsButton"));
+    QVERIFY(saveAsButton != nullptr);
+    QVERIFY(saveAsButton->isEnabled());
+    QVERIFY(QFileInfo(sourcePath).isFile());
+
+    const QString retryDestination = QDir(destDir).filePath(QStringLiteral("Retry.cia"));
+    QVERIFY(writeBytes(retryDestination, QByteArrayLiteral("previous contents")));
+    promptResult = retryDestination;
+    QVERIFY(clickButton(window, "saveAsButton"));
+    QCOMPARE(messages.size(), 1);
+    QVERIFY(QFileInfo(retryDestination).isFile());
+    QCOMPARE(readBytes(retryDestination), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(retryDestination);
+    QVERIFY(logOf(window).contains(QStringLiteral("Saved:")));
+    QVERIFY(saveAsButton->isEnabled());
+}
+
+void TestUi::temporaryBuildDirectoryLifecycle()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/life.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    QTemporaryDir saveTemp;
+    QVERIFY(saveTemp.isValid());
+    const QString saveDir = QDir(saveTemp.path()).absolutePath();
+
+    QString tempRoot;
+    {
+        BuilderArgs args;
+        args.repoRoot = repoRoot;
+        args.cart = QStringLiteral("carts/life.p8");
+        args.format = QStringLiteral("cia");
+        args.buildOptions.standalone = false;
+        args.buildOptions.mesonProgram = fakeMeson;
+        args.buildOptions.runEnvironmentPreflight = false;
+        MainWindow window(args);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QString promptResult;
+        window.setSaveFilePrompt([&](const QString&, const QString&, const QString&) {
+            return promptResult;
+        });
+
+        QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+        QVERIFY(clickButton(window, "buildButton"));
+        QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+        const BuildResult firstResult = window.controller()->lastResult();
+        QVERIFY2(firstResult.success, qPrintable(firstResult.errorSummary));
+        const QString firstBuildDir = firstResult.buildDirectory;
+        tempRoot = QFileInfo(firstBuildDir).absolutePath();
+        QVERIFY2(QDir(tempRoot).dirName().startsWith(QStringLiteral("p8vc-builder-")),
+                 qPrintable(tempRoot));
+        QVERIFY(QFileInfo(firstBuildDir).isDir());
+        QVERIFY(QFileInfo(QDir(tempRoot).filePath(QStringLiteral("output"))).isDir());
+
+        finishedSpy.clear();
+        promptResult = QDir(saveDir).filePath(QStringLiteral("Life.cia"));
+        QVERIFY(clickButton(window, "buildButton"));
+        const QString secondBuildDir = window.controller()->currentBuildDir();
+        QVERIFY2(!QFileInfo::exists(tempRoot), qPrintable(tempRoot));
+        QVERIFY(secondBuildDir != firstBuildDir);
+        tempRoot = QFileInfo(secondBuildDir).absolutePath();
+        QVERIFY(QDir(tempRoot).dirName().startsWith(QStringLiteral("p8vc-builder-")));
+        QVERIFY(QFileInfo(tempRoot).isDir());
+        QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+        QVERIFY(window.controller()->lastResult().success);
+        QVERIFY(QFileInfo(QDir(saveDir).filePath(QStringLiteral("Life.cia"))).isFile());
+    }
+    QVERIFY2(!QFileInfo::exists(tempRoot), qPrintable(tempRoot));
+
+    QString failedRoot;
+    {
+        BuilderArgs args;
+        args.repoRoot = repoRoot;
+        args.cart = QStringLiteral("carts/life.p8");
+        args.format = QStringLiteral("cia");
+        MainWindow window(args);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.setSaveFilePrompt([](const QString&, const QString&, const QString&) {
+            return QString();
+        });
+        QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+        QVERIFY(clickButton(window, "buildButton"));
+        QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+        const BuildResult failedResult = window.controller()->lastResult();
+        QVERIFY(!failedResult.success);
+        QVERIFY(failedResult.finalPhase == BuildPhase::Failed);
+        failedRoot = QFileInfo(failedResult.buildDirectory).absolutePath();
+        QVERIFY2(QDir(failedRoot).dirName().startsWith(QStringLiteral("p8vc-builder-")),
+                 qPrintable(failedRoot));
+        QVERIFY2(!QFileInfo::exists(failedRoot), qPrintable(failedRoot));
+        QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("saveAsButton"))->isEnabled());
+    }
+    QVERIFY(!QFileInfo::exists(failedRoot));
+}
+
+void TestUi::closingDuringBuildCancelsCleanly()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/slowclose.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+    const QString slowPid = QDir(temp.path()).filePath(QStringLiteral("slow-close.pid"));
+    qputenv("FAKE_MESON_SLOW_TARGET", "game-cart");
+    qputenv("FAKE_MESON_SLOW_PID_FILE", slowPid.toUtf8());
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/slowclose.p8");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    args.buildOptions.cancelGraceMs = 300;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    int promptCount = 0;
+    window.setSaveFilePrompt([&](const QString&, const QString&, const QString&) {
+        ++promptCount;
+        return QString();
+    });
+
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(window.isRunning());
+    QVERIFY(waitFor([&]() {
+        return QFileInfo(slowPid).size() > 0 && window.controller()->isRunning();
+    }, 5000));
+    const QString buildDir = window.controller()->currentBuildDir();
+    const QString tempRoot = QFileInfo(buildDir).absolutePath();
+    window.close();
+    QVERIFY(waitFor([&]() {
+        return finishedSpy.count() >= 1 && !window.isRunning() && !window.isVisible();
+    }, 6000));
+    QVERIFY(window.controller()->lastResult().finalPhase == BuildPhase::Canceled);
+    QCOMPARE(promptCount, 0);
+    QVERIFY(!QFileInfo::exists(buildDir + QStringLiteral(".p8vc-builder.lock")));
+    QVERIFY(!QFileInfo::exists(tempRoot));
+}
+
+void TestUi::explicitBuildDirStillExportsToOutput()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString repoRoot = temp.path();
+    QVERIFY(writeCart(repoRoot, QStringLiteral("carts/demo.p8")));
+    const QString fakeMeson = writeFakeMesonScript(temp.path());
+    QVERIFY(!fakeMeson.isEmpty());
+
+    BuilderArgs args;
+    args.repoRoot = repoRoot;
+    args.cart = QStringLiteral("carts/demo.p8");
+    args.buildDir = QStringLiteral("build/explicit");
+    args.format = QStringLiteral("cia");
+    args.buildOptions.standalone = false;
+    args.buildOptions.mesonProgram = fakeMeson;
+    args.buildOptions.runEnvironmentPreflight = false;
+    MainWindow window(args);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QStringList suggestions;
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        suggestions.append(suggestedPath);
+        return QString();
+    });
+
+    QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    const BuildResult result = window.controller()->lastResult();
+    QVERIFY2(result.success, qPrintable(result.errorSummary));
+    const QString expectedBuildDir = QDir::cleanPath(QDir(repoRoot).filePath(QStringLiteral("build/explicit")));
+    const QString expectedOutputDir = QDir::cleanPath(QDir(expectedBuildDir).filePath(QStringLiteral("output")));
+    QCOMPARE(QDir(result.buildDirectory).absolutePath(), QDir(expectedBuildDir).absolutePath());
+    QCOMPARE(QDir(result.outputDirectory).absolutePath(), QDir(expectedOutputDir).absolutePath());
+    const QString exportedCia = QDir(expectedOutputDir).filePath(QStringLiteral("Demo.cia"));
+    QVERIFY(QFileInfo(exportedCia).isFile());
+    QCOMPARE(readBytes(exportedCia), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(exportedCia);
+    QCOMPARE(suggestions.size(), 1);
+    QVERIFY(logOf(window).contains(QStringLiteral("Output folder: %1").arg(result.outputDirectory)));
+    QVERIFY(window.findChild<QPushButton*>(QStringLiteral("saveAsButton"))->isEnabled());
+
+    // Rebuilding replaces the staged package instead of failing.
+    finishedSpy.clear();
+    QVERIFY(clickButton(window, "buildButton"));
+    QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }));
+    QVERIFY2(window.controller()->lastResult().success,
+             qPrintable(window.controller()->lastResult().errorSummary));
+    QCOMPARE(suggestions.size(), 2);
 }
 
 void TestUi::cancellationAndRetryAfterCancel()
@@ -504,10 +992,13 @@ void TestUi::cancellationAndRetryAfterCancel()
     qputenv("FAKE_MESON_SLOW_TARGET", "game-cart");
     qputenv("FAKE_MESON_SLOW_PID_FILE", slowPid.toUtf8());
 
+    QTemporaryDir saveTemp;
+    QVERIFY(saveTemp.isValid());
+    const QString saveDir = QDir(saveTemp.path()).absolutePath();
+
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/slow.p8");
-    args.buildDir = QStringLiteral("build/cancel");
     args.format = QStringLiteral("cia");
     args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
@@ -516,6 +1007,11 @@ void TestUi::cancellationAndRetryAfterCancel()
     MainWindow window(args);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QStringList suggestions;
+    window.setSaveFilePrompt([&](const QString&, const QString& suggestedPath, const QString&) {
+        suggestions.append(suggestedPath);
+        return QDir(saveDir).filePath(QStringLiteral("Slow.cia"));
+    });
 
     QSignalSpy finishedSpy(window.controller(), &BuildController::finished);
     QVERIFY(clickButton(window, "buildButton"));
@@ -532,7 +1028,10 @@ void TestUi::cancellationAndRetryAfterCancel()
     QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("cancelButton"))->isEnabled());
     QVERIFY(window.findChild<QGroupBox*>(QStringLiteral("filesGroup"))->isEnabled());
     const QString buildDir = window.controller()->currentBuildDir();
+    const QString canceledTempRoot = QFileInfo(buildDir).absolutePath();
     QVERIFY(!QFileInfo::exists(buildDir + QStringLiteral(".p8vc-builder.lock")));
+    QVERIFY2(!QFileInfo::exists(canceledTempRoot), qPrintable(canceledTempRoot));
+    QVERIFY(!window.findChild<QPushButton*>(QStringLiteral("saveAsButton"))->isEnabled());
 
     qunsetenv("FAKE_MESON_SLOW_TARGET");
     qunsetenv("FAKE_MESON_SLOW_PID_FILE");
@@ -541,7 +1040,12 @@ void TestUi::cancellationAndRetryAfterCancel()
     QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }, 8000));
     const BuildResult result = window.controller()->lastResult();
     QVERIFY2(result.success, qPrintable(result.errorSummary));
-    QVERIFY(QFileInfo(QDir(result.outputDirectory).filePath(QStringLiteral("Slow.cia"))).isFile());
+    const QString savedPath = QDir(saveDir).filePath(QStringLiteral("Slow.cia"));
+    QVERIFY(QFileInfo(savedPath).isFile());
+    QCOMPARE(readBytes(savedPath), QByteArrayLiteral("dummy-cia-content"));
+    verifySavedPermissions(savedPath);
+    QCOMPARE(suggestions.size(), 1);
+    QCOMPARE(QFileInfo(suggestions.first()).fileName(), QStringLiteral("Slow.cia"));
 }
 
 void TestUi::controllerValidationFailureIsReportedInUi()
@@ -558,7 +1062,6 @@ void TestUi::controllerValidationFailureIsReportedInUi()
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/invalid.p8");
-    args.buildDir = QStringLiteral("build/invalid");
     args.format = QStringLiteral("cia");
     args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
@@ -609,7 +1112,6 @@ exit 0
     BuilderArgs args;
     args.repoRoot = repoRoot;
     args.cart = QStringLiteral("carts/preflight.p8");
-    args.buildDir = QStringLiteral("build/preflight");
     args.format = QStringLiteral("cia");
     args.buildOptions.standalone = false;
     args.buildOptions.mesonProgram = fakeMeson;
@@ -626,6 +1128,8 @@ exit 0
     QVERIFY2(clickTimer.elapsed() < 600, "startBuild blocked the UI thread during preflight");
     QVERIFY(window.isRunning());
     QVERIFY(window.controller()->phase() == BuildPhase::Environment);
+    const QString buildDir = window.controller()->currentBuildDir();
+    const QString tempRoot = QFileInfo(buildDir).absolutePath();
     QTest::qWait(100);
     QVERIFY(window.controller()->phase() == BuildPhase::Environment);
     QVERIFY(window.isRunning());
@@ -633,7 +1137,8 @@ exit 0
     QVERIFY(waitFor([&]() { return finishedSpy.count() >= 1 && !window.isRunning(); }, 3000));
     QVERIFY(window.controller()->lastResult().finalPhase == BuildPhase::Canceled);
     QVERIFY(logOf(window).contains(QStringLiteral("Build canceled.")));
-    QVERIFY(!QFileInfo::exists(QDir(repoRoot).filePath(args.buildDir) + QStringLiteral(".p8vc-builder.lock")));
+    QVERIFY(!QFileInfo::exists(buildDir + QStringLiteral(".p8vc-builder.lock")));
+    QVERIFY2(!QFileInfo::exists(tempRoot), qPrintable(tempRoot));
     QTest::qWait(850);
 }
 
@@ -645,6 +1150,13 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     if (QStyleFactory::keys().contains(QStringLiteral("Windows"))) {
         app.setStyle(QStringLiteral("Windows"));
+    }
+    QCoreApplication::setOrganizationName(QStringLiteral("P8VC"));
+    QCoreApplication::setApplicationName(QStringLiteral("p8vc-builder"));
+    QTemporaryDir settingsDir;
+    if (settingsDir.isValid()) {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
     }
     TestUi test;
     return QTest::qExec(&test, argc, argv);

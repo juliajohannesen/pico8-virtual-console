@@ -4,7 +4,6 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
-#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QTimer>
 
@@ -81,6 +80,7 @@ int main(int argc, char** argv)
     }
 
     QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("P8VC"));
     QCoreApplication::setApplicationName(QStringLiteral("p8vc-builder"));
 
     QCommandLineParser parser;
@@ -91,15 +91,14 @@ int main(int argc, char** argv)
                                         QStringLiteral("path"),
                                         QStringLiteral("carts/starfall.p8")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("build-dir"),
-                                        QStringLiteral("Build working directory"),
-                                        QStringLiteral("path"),
-                                        QStringLiteral("build/rom")));
+                                        QStringLiteral("Persistent build working directory (default: a temporary directory)"),
+                                        QStringLiteral("path")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("format"),
                                         QStringLiteral("Package format: cia, 3dsx or both"),
                                         QStringLiteral("format"),
                                         QStringLiteral("cia")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("output-dir"),
-                                        QStringLiteral("Directory for exported packages (default: <build-dir>/output)"),
+                                        QStringLiteral("Directory for exported packages (default: <build-dir>/output, or the current directory with --build)"),
                                         QStringLiteral("path")));
     parser.addOption(QCommandLineOption(QStringList() << QStringLiteral("vc-banner"),
                                         QStringLiteral("Enable the experimental VC CIA banner")));
@@ -128,30 +127,24 @@ int main(int argc, char** argv)
     p8vc::BuilderArgs args;
     args.repoRoot = QDir::currentPath();
     args.cart = parser.value(QStringLiteral("cart"));
-    args.buildDir = parser.value(QStringLiteral("build-dir"));
+    args.buildDir = parser.isSet(QStringLiteral("build-dir"))
+        ? parser.value(QStringLiteral("build-dir"))
+        : QString();
     const ApplicationBundle bundle = locateBundle();
     if (!bundle.resources.isEmpty()) {
         // A packaged application ships its own driver, sample carts and Python;
-        // its resource tree is read-only, so the default build folder is per user.
+        // its resource tree is read-only, so builds use a temporary directory.
         args.repoRoot = bundle.resources;
         // Paths given on the command line stay relative to where the user ran us.
         const QDir cwd = QDir::current();
-        for (const char* name : { "cart", "build-dir" }) {
-            const QString option = QString::fromLatin1(name);
-            if (parser.isSet(option)) {
-                QString& value = option == QLatin1String("cart") ? args.cart : args.buildDir;
-                value = QDir::cleanPath(cwd.absoluteFilePath(value));
-            }
+        if (parser.isSet(QStringLiteral("cart"))) {
+            args.cart = QDir::cleanPath(cwd.absoluteFilePath(args.cart));
+        }
+        if (parser.isSet(QStringLiteral("build-dir"))) {
+            args.buildDir = QDir::cleanPath(cwd.absoluteFilePath(args.buildDir));
         }
         if (!bundle.python.isEmpty()) {
             args.buildOptions.pythonProgram = bundle.python;
-        }
-        if (!parser.isSet(QStringLiteral("build-dir"))) {
-            QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-            if (documents.isEmpty()) {
-                documents = QDir::homePath();
-            }
-            args.buildDir = QDir(documents).filePath(QStringLiteral("P8VC Builder"));
         }
     }
 #ifdef P8VC_REPO_ROOT
@@ -162,9 +155,12 @@ int main(int argc, char** argv)
         }
     }
 #endif
+    if (parser.isSet(QStringLiteral("meson-build")) && !parser.isSet(QStringLiteral("build-dir"))) {
+        args.buildDir = QStringLiteral("build/rom");
+    }
     args.format = format;
     args.outputDir = parser.value(QStringLiteral("output-dir"));
-    if (!bundle.resources.isEmpty() && !args.outputDir.isEmpty()) {
+    if (!args.outputDir.isEmpty()) {
         args.outputDir = QDir::cleanPath(QDir::current().absoluteFilePath(args.outputDir));
     }
     args.screenshotPath = parser.value(QStringLiteral("screenshot"));
